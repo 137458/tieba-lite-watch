@@ -38,4 +38,27 @@ class TiebaProtoTest {
             TiebaProto.normalizeMediaUrl("https://tb2.bdstatic.com/tb/static-common/img/avatar.png")
         )
     }
+
+    @Test fun `toOriginalImageUrl converts various tieba thumbnails to canonical pic item url`() {
+        // w=580 cdn thumbnail
+        assertEquals(
+            "https://tiebapic.baidu.com/forum/pic/item/1f7150dfb48f8c54f1e3359f2d292df5e0fe7f74.jpg",
+            TiebaProto.toOriginalImageUrl("http://tiebapic.baidu.com/forum/w%3D580/sign=61eeea7c5466d0167e199e20a72ad498/1f7150dfb48f8c54f1e3359f2d292df5e0fe7f74.jpg")
+        )
+        // abpic thumbnail
+        assertEquals(
+            "https://tiebapic.baidu.com/forum/pic/item/1f7150dfb48f8c54f1e3359f2d292df5e0fe7f74.jpg",
+            TiebaProto.toOriginalImageUrl("https://imgsrc.baidu.com/forum/abpic/item/1f7150dfb48f8c54f1e3359f2d292df5e0fe7f74.jpg")
+        )
+        // canonical pic item url remains canonical
+        assertEquals(
+            "https://tiebapic.baidu.com/forum/pic/item/1f7150dfb48f8c54f1e3359f2d292df5e0fe7f74.jpg",
+            TiebaProto.toOriginalImageUrl("https://tiebapic.baidu.com/forum/pic/item/1f7150dfb48f8c54f1e3359f2d292df5e0fe7f74.jpg")
+        )
+        // avatars and static icons are not mistakenly modified
+        assertEquals(
+            "https://tb2.bdstatic.com/tb/static-common/img/avatar.png",
+            TiebaProto.toOriginalImageUrl("https://tb2.bdstatic.com/tb/static-common/img/avatar.png")
+        )
+    }
 }

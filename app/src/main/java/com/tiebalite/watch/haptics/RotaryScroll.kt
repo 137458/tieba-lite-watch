@@ -19,6 +19,9 @@ object CrownScrollHelper {
     const val DEFAULT_STEP_PIXELS = 40f
     const val VIBRATION_THRESHOLD_PIXELS = 24f
 
+    @Volatile
+    private var accumulatedDistance = 0f
+
     /**
      * 判断 MotionEvent 是否为表冠滚动事件
      */
@@ -31,13 +34,27 @@ object CrownScrollHelper {
     }
 
     /**
-     * 极性归一化提取表冠旋转增量（向下滚动为正数 +，向上滚动为负数 -）
+     * 极性归一化提取表冠旋转增量（顺时针向下滚动为正数 +，逆时针向上滚动为负数 -）
+     * 严格对齐 E:\project\watch 逆向自 HeyLauncher 的官方规范：
+     * 1. SOURCE_ROTARY_ENCODER：AXIS_SCROLL 向下顺时针旋转原生即为正数 (+)
+     * 2. SOURCE_MOUSE / SOURCE_CLASS_POINTER：AXIS_VSCROLL 向下顺时针原生为负数 (-)，取反 (-) 后归一为正数 (+)
      */
     fun extractCrownDelta(event: MotionEvent): Float {
-        val axisScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
-        val axisGeneric = event.getAxisValue(MotionEvent.AXIS_SCROLL)
-        val rawDelta = if (abs(axisScroll) > 0.0001f) axisScroll else axisGeneric
-        return -rawDelta
+        if (event.action != MotionEvent.ACTION_SCROLL) return 0f
+        val source = event.source
+
+        val axisScroll = event.getAxisValue(MotionEvent.AXIS_SCROLL)
+        val axisVScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+
+        return if ((source and InputDevice.SOURCE_ROTARY_ENCODER) != 0 && abs(axisScroll) > 0.0001f) {
+            axisScroll
+        } else if (abs(axisVScroll) > 0.0001f) {
+            -axisVScroll
+        } else if (abs(axisScroll) > 0.0001f) {
+            axisScroll
+        } else {
+            0f
+        }
     }
 
     /**
@@ -59,7 +76,7 @@ object CrownScrollHelper {
     }
 
     /**
-     * 执行表冠滚动分发：精准物理移动 + 原厂齿轮微振
+     * 执行表冠滚动分发：精准物理移动 + 对齐 OPPO 官方 24px 齿轮门限微振
      */
     fun dispatchScroll(
         rawOrPixelDelta: Float,
@@ -75,11 +92,15 @@ object CrownScrollHelper {
             rawOrPixelDelta
         }
 
-        // 顺时针旋转向下滚动：使用正向 dispatchRawDelta(-scrollPixels) 驱动 Compose 状态
+        // 顺时针旋转向下滚动（scrollPixels > 0）：Compose 需传负向偏移 -scrollPixels 驱动内容上移翻页
         scrollState.dispatchRawDelta(-scrollPixels)
 
-        // 每次有效旋转直接触发 1 次微振（单格对齐 1 振）
-        RotaryHapticManager.performScrollTick(context, view)
+        // 对齐 OPPO 原厂 24px 齿轮门限累加，位移达到阈值即触发 1 次微振，杜绝过密连续震颤
+        accumulatedDistance += abs(scrollPixels)
+        if (accumulatedDistance >= VIBRATION_THRESHOLD_PIXELS) {
+            accumulatedDistance = 0f
+            RotaryHapticManager.performScrollTick(context, view)
+        }
     }
 
     /**

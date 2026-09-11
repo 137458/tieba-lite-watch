@@ -357,7 +357,7 @@ fun WatchImage(media: Media, onImage: (String) -> Unit) {
                 .clip(RoundedCornerShape(10.dp))
                 .background(Color(0xFF1B1E26))
                 .border(0.6.dp, Color(0xFF2C3240), RoundedCornerShape(10.dp))
-                .clickable { onImage(media.url.ifBlank { url }) },
+                .clickable { onImage(com.tiebalite.watch.proto.TiebaProto.toOriginalImageUrl(media.url.ifBlank { url })) },
             contentScale = ContentScale.Crop
         )
         if (media.type == MediaType.VIDEO) {

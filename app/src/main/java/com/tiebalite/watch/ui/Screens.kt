@@ -649,22 +649,33 @@ private fun <T> ScalingLazyListScope.loadStatus(state: LoadState<T>, retry: () -
 @Composable
 fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
     val url by vm.imageUrl.collectAsStateWithLifecycle()
-    var scale by remember(url) { mutableFloatStateOf(1f) }
-    var offsetX by remember(url) { mutableFloatStateOf(0f) }
-    var offsetY by remember(url) { mutableFloatStateOf(0f) }
+    val originalUrl = remember(url) { com.tiebalite.watch.proto.TiebaProto.toOriginalImageUrl(url) }
+    var scale by remember(originalUrl) { mutableFloatStateOf(1f) }
+    var offsetX by remember(originalUrl) { mutableFloatStateOf(0f) }
+    var offsetY by remember(originalUrl) { mutableFloatStateOf(0f) }
+    var isLoading by remember(originalUrl) { mutableStateOf(true) }
+    var accumulatedZoomDelta by remember(originalUrl) { mutableFloatStateOf(0f) }
     val context = LocalContext.current
     val view = LocalView.current
     val focusRequester = remember { FocusRequester() }
-    val request = remember(url, context) {
-        ImageRequest.Builder(context).data(url).size(466, 466).crossfade(false).build()
+    val request = remember(originalUrl, context) {
+        ImageRequest.Builder(context)
+            .data(originalUrl)
+            .crossfade(false)
+            .listener(
+                onStart = { isLoading = true },
+                onSuccess = { _, _ -> isLoading = false },
+                onError = { _, _ -> isLoading = false }
+            )
+            .build()
     }
 
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
     }
 
-    // 绑定物理表冠总线：旋转即时缩放 + 原厂触感震动反馈
-    DisposableEffect(url, context, view) {
+    // 绑定物理表冠总线：旋转即时缩放 + 门限防抖震动反馈
+    DisposableEffect(originalUrl, context, view) {
         val unregister = com.tiebalite.watch.haptics.RotaryBus.register { delta ->
             if (abs(delta) > 0.001f) {
                 val oldScale = scale
@@ -675,7 +686,11 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                         offsetX = 0f
                         offsetY = 0f
                     }
-                    RotaryHapticManager.performScrollTick(context, view)
+                    accumulatedZoomDelta += abs(delta)
+                    if (accumulatedZoomDelta >= 0.8f) {
+                        accumulatedZoomDelta = 0f
+                        RotaryHapticManager.performScrollTick(context, view)
+                    }
                     if ((newScale == 1f && oldScale > 1f) || (newScale == 4f && oldScale < 4f)) {
                         RotaryHapticManager.performBoundaryFeedback(context, view)
                     }
@@ -705,7 +720,11 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                             offsetX = 0f
                             offsetY = 0f
                         }
-                        RotaryHapticManager.performScrollTick(context, view)
+                        accumulatedZoomDelta += abs(pixels)
+                        if (accumulatedZoomDelta >= 24f) {
+                            accumulatedZoomDelta = 0f
+                            RotaryHapticManager.performScrollTick(context, view)
+                        }
                         if ((newScale == 1f && oldScale > 1f) || (newScale == 4f && oldScale < 4f)) {
                             RotaryHapticManager.performBoundaryFeedback(context, view)
                         }
@@ -713,7 +732,7 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                     true
                 } else false
             }
-            .pointerInput(url) {
+            .pointerInput(originalUrl) {
                 detectTapGestures(
                     onTap = {
                         if (scale <= 1.05f) {
@@ -733,7 +752,7 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                     }
                 )
             }
-            .pointerInput(url) {
+            .pointerInput(originalUrl) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val edgeReturn = down.position.x < size.width * 0.12f
@@ -767,6 +786,14 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                 translationY = offsetY
             }
         )
+
+        if (isLoading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(26.dp),
+                strokeWidth = 2.dp,
+                indicatorColor = Color(0xFF68A9FF)
+            )
+        }
 
         // 左上角悬浮退出按钮
         Box(

@@ -228,7 +228,7 @@ object TiebaProto {
             }
         }
         return Media(
-            normalizeMediaUrl(original.ifBlank { big.ifBlank { source.ifBlank { small } } }),
+            toOriginalImageUrl(original.ifBlank { big.ifBlank { source.ifBlank { small } } }),
             normalizeMediaUrl(small),
             width,
             height,
@@ -241,6 +241,34 @@ object TiebaProto {
             return "https://" + url.substring(7)
         }
         return url
+    }
+
+    /**
+     * 将百度贴吧缩略图/CDN 大图链接转换为官方未压缩原图标准路径
+     * 贴吧原图统一分发节点：https://tiebapic.baidu.com/forum/pic/item/<pic_id.ext>
+     */
+    fun toOriginalImageUrl(url: String): String {
+        if (url.isBlank()) return url
+        val safe = normalizeMediaUrl(url)
+        val isBaidu = safe.contains("baidu.com", ignoreCase = true) || safe.contains("bdstatic.com", ignoreCase = true)
+        if (!isBaidu) return safe
+
+        // 若已经是贴吧原图标准路径，直接返回
+        if (safe.contains("/forum/pic/item/", ignoreCase = true)) {
+            return safe
+        }
+
+        // 仅转换论坛帖子图片（带 /forum/ 或长哈希图片 ID），避免误伤头像与静态图标
+        val isForumImage = safe.contains("/forum/", ignoreCase = true)
+        val lastSlash = safe.lastIndexOf('/')
+        if (lastSlash != -1) {
+            val fileName = safe.substring(lastSlash + 1).substringBefore('?')
+            val isPicFileName = fileName.matches(Regex("""[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|gif|webp|bmp)""", RegexOption.IGNORE_CASE))
+            if (isPicFileName && (isForumImage || fileName.length >= 24)) {
+                return "https://tiebapic.baidu.com/forum/pic/item/$fileName"
+            }
+        }
+        return safe
     }
 
     private fun decodeVideo(reader: ProtoReader): Media {
@@ -267,7 +295,10 @@ object TiebaProto {
         val dimensions = size.split(',').mapNotNull(String::toIntOrNull)
         val width = dimensions.getOrElse(0) { 0 }; val height = dimensions.getOrElse(1) { 0 }
         return when (type) {
-            3L, 20L -> Content("", Media(normalizeMediaUrl(original.ifBlank { big.ifBlank { small } }), normalizeMediaUrl(small), width, height), "")
+            3L, 20L -> {
+                val candidate = original.ifBlank { big.ifBlank { small } }
+                Content("", Media(toOriginalImageUrl(candidate), normalizeMediaUrl(small.ifBlank { candidate }), width, height), "")
+            }
             5L -> Content("暂不支持手表播放", null, normalizeMediaUrl(cover))
             2L, 11L -> Content(if (text.isBlank()) "" else "[表情]", null, "")
             else -> Content(text.ifBlank { link }, null, "")
