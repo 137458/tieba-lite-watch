@@ -1,11 +1,17 @@
 package com.tiebalite.watch.haptics
 
 import android.content.Context
+import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
@@ -34,34 +40,22 @@ object CrownScrollHelper {
     }
 
     /**
-     * 极性归一化提取表冠旋转增量（顺时针向下滚动为正数 +，逆时针向上滚动为负数 -）
-     * 严格对齐 E:\project\watch 逆向自 HeyLauncher 的官方规范：
-     * 1. SOURCE_ROTARY_ENCODER：AXIS_SCROLL 向下顺时针旋转原生即为正数 (+)
-     * 2. SOURCE_MOUSE / SOURCE_CLASS_POINTER：AXIS_VSCROLL 向下顺时针原生为负数 (-)，取反 (-) 后归一为正数 (+)
+     * 极性归一化提取表冠旋转增量（向下滚动为正数 +，向上滚动为负数 -）
+     * 严格对齐 E:\project\watch 源码规范：
+     * AXIS_VSCROLL / AXIS_SCROLL 负号取反，统一为：顺时针向下翻页为正 (+)，逆时针向上回退为负 (-)。
      */
     fun extractCrownDelta(event: MotionEvent): Float {
-        if (event.action != MotionEvent.ACTION_SCROLL) return 0f
-        val source = event.source
-
-        val axisScroll = event.getAxisValue(MotionEvent.AXIS_SCROLL)
-        val axisVScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
-
-        return if ((source and InputDevice.SOURCE_ROTARY_ENCODER) != 0 && abs(axisScroll) > 0.0001f) {
-            axisScroll
-        } else if (abs(axisVScroll) > 0.0001f) {
-            -axisVScroll
-        } else if (abs(axisScroll) > 0.0001f) {
-            axisScroll
-        } else {
-            0f
-        }
+        val axisScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+        val axisGeneric = event.getAxisValue(MotionEvent.AXIS_SCROLL)
+        val rawDelta = if (abs(axisScroll) > 0.0001f) axisScroll else axisGeneric
+        return -rawDelta
     }
 
     /**
      * 将原始表冠档位增量折算为实际屏幕像素滚动量
      */
     fun scaleDeltaToPixels(context: Context?, rawDelta: Float): Float {
-        if (abs(rawDelta) < 0.0001f) return 0f
+        if (abs(rawDelta) < 0.001f) return 0f
         val scrollFactor = if (context != null) {
             try {
                 ViewConfiguration.get(context).scaledVerticalScrollFactor
@@ -101,6 +95,44 @@ object CrownScrollHelper {
             accumulatedDistance = 0f
             RotaryHapticManager.performScrollTick(context, view)
         }
+    }
+
+    /**
+     * 原生 Android ListView 表冠滚动分发（完全对齐 E:\project\watch）
+     */
+    fun dispatchScroll(
+        rawOrPixelDelta: Float,
+        listView: android.widget.ListView,
+        context: Context?,
+        view: View? = null
+    ) {
+        if (abs(rawOrPixelDelta) < 0.001f) return
+        val scrollPixels = if (abs(rawOrPixelDelta) <= 2.5f) {
+            (rawOrPixelDelta * DEFAULT_STEP_PIXELS).toInt()
+        } else {
+            rawOrPixelDelta.toInt()
+        }
+        listView.scrollListBy(scrollPixels)
+        RotaryHapticManager.performScrollTick(context, view)
+    }
+
+    /**
+     * 原生 Android ScrollView 表冠滚动分发（完全对齐 E:\project\watch）
+     */
+    fun dispatchScroll(
+        rawOrPixelDelta: Float,
+        scrollView: android.widget.ScrollView,
+        context: Context?,
+        view: View? = null
+    ) {
+        if (abs(rawOrPixelDelta) < 0.001f) return
+        val scrollPixels = if (abs(rawOrPixelDelta) <= 2.5f) {
+            (rawOrPixelDelta * DEFAULT_STEP_PIXELS).toInt()
+        } else {
+            rawOrPixelDelta.toInt()
+        }
+        scrollView.smoothScrollBy(0, scrollPixels)
+        RotaryHapticManager.performScrollTick(context, view)
     }
 
     /**
@@ -167,5 +199,112 @@ object RotaryBus {
         return current.invoke(delta)
     }
 }
+
+/**
+ * 高性能 60/120Hz VSYNC 对齐的表冠物理惯性滚动控制器 (Rotary Inertial Fling Controller)
+ * 深度对齐 Android 原生 View (ScrollView / ListView) 的流畅手感与 OPPO 原厂齿轮微振：
+ * 1. 【瞬时精确步进】轻拨单格时 0 延迟即刻位移，即停即止。
+ * 2. 【物理惯性飞滑】快速连续旋拨时基于角速度加权累积动量，停拨后基于指数阻尼自然滑行减速。
+ * 3. 【OPPO 原厂微振】在滑动全生命周期严格对齐 24px 门限触发微振，并在飞滑期间配合 35ms 节流，呈现精密齿轮感。
+ * 4. 【交互打断保护】触屏点击或反向旋转时毫秒级取消惯性滑动，杜绝冲突。
+ */
+class InertialCrownScroller(
+    private val scope: kotlinx.coroutines.CoroutineScope,
+    private val scrollState: ScrollableState,
+    private val context: Context?,
+    private val view: View?
+) {
+    private var flingJob: kotlinx.coroutines.Job? = null
+    private var velocity = 0f
+    private var lastEventTime = 0L
+    private var accumulatedDistance = 0f
+    private var lastTickTime = 0L
+
+    fun cancelFling() {
+        flingJob?.cancel()
+        flingJob = null
+        velocity = 0f
+    }
+
+    fun onCrownDelta(rawOrPixelDelta: Float) {
+        if (abs(rawOrPixelDelta) < 0.001f) return
+
+        val scrollPixels = if (abs(rawOrPixelDelta) <= 2.5f) {
+            rawOrPixelDelta * CrownScrollHelper.DEFAULT_STEP_PIXELS
+        } else {
+            rawOrPixelDelta
+        }
+
+        val now = android.os.SystemClock.uptimeMillis()
+        val dt = if (lastEventTime > 0L) (now - lastEventTime).coerceIn(8L, 250L) else 100L
+        lastEventTime = now
+
+        // 顺时针旋转向下滚动：Compose 状态需传负向偏移 -scrollPixels
+        scrollState.dispatchRawDelta(-scrollPixels)
+
+        // 单格微振响应
+        accumulatedDistance += abs(scrollPixels)
+        if (accumulatedDistance >= CrownScrollHelper.VIBRATION_THRESHOLD_PIXELS) {
+            accumulatedDistance = 0f
+            lastTickTime = now
+            RotaryHapticManager.performScrollTick(context, view)
+        }
+
+        // 角速度计算 (px/s)
+        val instantVelocity = (scrollPixels / (dt / 1000f)).coerceIn(-6000f, 6000f)
+
+        // 速度方向一致时累积动量，反向旋转时快速刹车并换向
+        velocity = if ((velocity > 0 && instantVelocity > 0) || (velocity < 0 && instantVelocity < 0)) {
+            velocity * 0.45f + instantVelocity * 0.55f
+        } else {
+            instantVelocity
+        }
+
+        // 当旋转速度达到惯性触发门限时启动/刷新平滑惯性飞滑
+        if (abs(velocity) >= 280f) {
+            startFling()
+        } else {
+            flingJob?.cancel()
+            flingJob = null
+        }
+    }
+
+    private fun startFling() {
+        flingJob?.cancel()
+        flingJob = scope.launch {
+            var currentV = velocity * 1.15f
+            var lastFrameNanos = 0L
+            while (abs(currentV) > 30f && coroutineContext.isActive) {
+                androidx.compose.runtime.withFrameNanos { frameTimeNanos ->
+                    if (lastFrameNanos > 0L) {
+                        val dtSec = ((frameTimeNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                        val frameDelta = currentV * dtSec
+                        val consumed = scrollState.dispatchRawDelta(-frameDelta)
+
+                        // 触达边界终止惯性飞滑
+                        if (abs(consumed) < abs(frameDelta) * 0.15f) {
+                            currentV = 0f
+                        } else {
+                            val frictionFactor = Math.pow(0.92, (dtSec * 60.0)).toFloat()
+                            currentV *= frictionFactor
+                        }
+
+                        // 飞滑过程中的渐进机械微振（防连震最小间隔 35ms）
+                        accumulatedDistance += abs(frameDelta)
+                        val now = android.os.SystemClock.uptimeMillis()
+                        if (accumulatedDistance >= CrownScrollHelper.VIBRATION_THRESHOLD_PIXELS && (now - lastTickTime >= 35L)) {
+                            accumulatedDistance = 0f
+                            lastTickTime = now
+                            RotaryHapticManager.performScrollTick(context, view)
+                        }
+                    }
+                    lastFrameNanos = frameTimeNanos
+                }
+            }
+            velocity = 0f
+        }
+    }
+}
+
 
 

@@ -29,7 +29,9 @@ import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.platform.LocalView
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import androidx.compose.ui.input.pointer.pointerInput
 import com.tiebalite.watch.haptics.CrownScrollHelper
+import com.tiebalite.watch.haptics.InertialCrownScroller
 import com.tiebalite.watch.model.Media
 import com.tiebalite.watch.model.MediaType
 import com.tiebalite.watch.model.ThreadSummary
@@ -47,18 +49,24 @@ fun RotaryScalingLazyColumn(
     val focusRequester = remember { FocusRequester() }
     val context = LocalContext.current
     val view = LocalView.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val inertialScroller = remember(state, context, view, coroutineScope) {
+        InertialCrownScroller(coroutineScope, state, context, view)
+    }
 
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
     }
 
-    DisposableEffect(state, context, view) {
+    DisposableEffect(inertialScroller) {
         val unregister = com.tiebalite.watch.haptics.RotaryBus.register { delta ->
-            CrownScrollHelper.dispatchScroll(delta, state, context, view)
+            inertialScroller.onCrownDelta(delta)
             true
         }
         onDispose {
             unregister()
+            inertialScroller.cancelFling()
         }
     }
 
@@ -69,8 +77,16 @@ fun RotaryScalingLazyColumn(
                 .fillMaxSize()
                 .focusRequester(focusRequester)
                 .focusable()
+                .pointerInput(inertialScroller) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            inertialScroller.cancelFling()
+                        }
+                    }
+                }
                 .onRotaryScrollEvent { event ->
-                    CrownScrollHelper.handleRotaryScroll(event.verticalScrollPixels, state, context, view)
+                    inertialScroller.onCrownDelta(event.verticalScrollPixels)
                     true
                 },
             state = state,

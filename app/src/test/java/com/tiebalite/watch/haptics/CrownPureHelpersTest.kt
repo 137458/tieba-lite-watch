@@ -53,5 +53,20 @@ class CrownPureHelpersTest {
         }
         assertEquals(1.0f, scale, 0.001f)
     }
+
+    @Test
+    fun rotaryBusRegistersAndDispatches() {
+        var received = 0f
+        val unregister = RotaryBus.register { delta ->
+            received = delta
+            true
+        }
+        val consumed = RotaryBus.dispatch(1.5f)
+        assertTrue(consumed)
+        assertEquals(1.5f, received, 0.001f)
+        unregister()
+        val consumedAfterUnregister = RotaryBus.dispatch(2.0f)
+        assertFalse(consumedAfterUnregister)
+    }
 }
 
