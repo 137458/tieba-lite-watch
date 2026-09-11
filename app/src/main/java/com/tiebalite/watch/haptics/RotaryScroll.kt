@@ -93,6 +93,29 @@ object CrownScrollHelper {
     ) {
         dispatchScroll(pixelDelta, scrollState, context, view)
     }
+
+    /**
+     * 计算表冠旋转缩放比例（指数缩放，5-6 格平滑遍历 1.0x - 4.0x）
+     */
+    fun calculateRotaryZoom(
+        currentScale: Float,
+        rawOrPixelDelta: Float,
+        minScale: Float = 1f,
+        maxScale: Float = 4f
+    ): Float {
+        if (abs(rawOrPixelDelta) < 0.001f) return currentScale
+        val detents = if (abs(rawOrPixelDelta) <= 2.5f) {
+            rawOrPixelDelta
+        } else {
+            rawOrPixelDelta / 36f
+        }
+        val zoomFactor = if (detents > 0f) {
+            1f + (abs(detents) * 0.28f).coerceAtMost(0.8f)
+        } else {
+            1f / (1f + (abs(detents) * 0.28f).coerceAtMost(0.8f))
+        }
+        return (currentScale * zoomFactor).coerceIn(minScale, maxScale)
+    }
 }
 
 fun MotionEvent.isCrownScrollEvent(): Boolean = CrownScrollHelper.isCrownScrollEvent(this)

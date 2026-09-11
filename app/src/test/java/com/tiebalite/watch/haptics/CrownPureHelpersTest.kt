@@ -25,5 +25,33 @@ class CrownPureHelpersTest {
         val pixels = CrownScrollHelper.scaleDeltaToPixels(null, 0f)
         assertEquals(0f, pixels, 0f)
     }
+
+    @Test
+    fun calculateRotaryZoomIncreasesScaleOnPositiveDelta() {
+        val initial = 1.0f
+        val zoomed = CrownScrollHelper.calculateRotaryZoom(initial, 36f)
+        assertTrue(zoomed > 1.25f && zoomed <= 1.30f)
+    }
+
+    @Test
+    fun calculateRotaryZoomDecreasesScaleOnNegativeDelta() {
+        val initial = 2.0f
+        val zoomed = CrownScrollHelper.calculateRotaryZoom(initial, -36f)
+        assertTrue(zoomed < 1.65f && zoomed >= 1.50f)
+    }
+
+    @Test
+    fun calculateRotaryZoomClampsToMinAndMax() {
+        var scale = 1.0f
+        repeat(15) {
+            scale = CrownScrollHelper.calculateRotaryZoom(scale, 50f)
+        }
+        assertEquals(4.0f, scale, 0.001f)
+
+        repeat(15) {
+            scale = CrownScrollHelper.calculateRotaryZoom(scale, -50f)
+        }
+        assertEquals(1.0f, scale, 0.001f)
+    }
 }
 

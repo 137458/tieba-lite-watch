@@ -109,7 +109,10 @@ class MainActivity : ComponentActivity() {
                             tid = screen.tid,
                             pid = screen.pid
                         )
-                        is AppScreen.ImageViewer -> ImageViewerScreen(vm = viewModel)
+                        is AppScreen.ImageViewer -> ImageViewerScreen(
+                            vm = viewModel,
+                            onBack = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }
+                        )
                     }
                 }
             }
