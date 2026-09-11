@@ -48,7 +48,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            window.insetsController?.let { controller ->
+                controller.hide(android.view.WindowInsets.Type.statusBars())
+                controller.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        }
         lifecycleScope.launch(Dispatchers.Default) {
             RotaryHapticManager.initOplusLinearmotor(applicationContext)
         }
@@ -69,6 +77,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                val crownInverted by viewModel.crownInverted.collectAsStateWithLifecycle()
+
                 androidx.wear.compose.material.SwipeToDismissBox(
                     onDismissed = {
                         if (backStack.size > 1) {
@@ -81,7 +91,10 @@ class MainActivity : ComponentActivity() {
                     contentKey = currentScreen,
                 ) { isBackground: Boolean ->
                     val isActive = !isBackground
-                    androidx.compose.runtime.CompositionLocalProvider(com.tiebalite.watch.ui.LocalIsActiveScreen provides isActive) {
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        com.tiebalite.watch.ui.LocalIsActiveScreen provides isActive,
+                        com.tiebalite.watch.ui.LocalCrownInverted provides crownInverted
+                    ) {
                         val screenToRender = if (isBackground && backStack.size > 1) {
                             backStack[backStack.size - 2]
                         } else {

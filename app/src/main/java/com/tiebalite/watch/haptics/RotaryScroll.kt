@@ -40,15 +40,14 @@ object CrownScrollHelper {
     }
 
     /**
-     * 极性归一化提取表冠旋转增量（向下滚动为正数 +，向上滚动为负数 -）
-     * 严格对齐 E:\project\watch 源码规范：
-     * AXIS_VSCROLL / AXIS_SCROLL 负号取反，统一为：顺时针向下翻页为正 (+)，逆时针向上回退为负 (-)。
+     * 极性归一化提取表冠旋转增量（顺时针向下滚动为正数 +，逆时针向上滚动为负数 -）
+     * 反转转动方向以符合直觉：顺时针旋转向下翻页 / 放大图片，逆时针向上回退 / 缩小图片。
      */
     fun extractCrownDelta(event: MotionEvent): Float {
         val axisScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
         val axisGeneric = event.getAxisValue(MotionEvent.AXIS_SCROLL)
         val rawDelta = if (abs(axisScroll) > 0.0001f) axisScroll else axisGeneric
-        return -rawDelta
+        return rawDelta
     }
 
     /**
@@ -56,6 +55,7 @@ object CrownScrollHelper {
      */
     fun scaleDeltaToPixels(context: Context?, rawDelta: Float): Float {
         if (abs(rawDelta) < 0.001f) return 0f
+        if (abs(rawDelta) > 2.5f) return rawDelta
         val scrollFactor = if (context != null) {
             try {
                 ViewConfiguration.get(context).scaledVerticalScrollFactor
@@ -218,11 +218,16 @@ class InertialCrownScroller(
     private var velocity = 0f
     private var lastEventTime = 0L
     private var accumulatedDistance = 0f
+    private var lastBoundaryHapticTime = 0L
+
+    var isFlinging: Boolean = false
+        private set
 
     fun cancelFling() {
         flingJob?.cancel()
         flingJob = null
         velocity = 0f
+        isFlinging = false
     }
 
     fun onCrownDelta(rawOrPixelDelta: Float) {
@@ -231,18 +236,23 @@ class InertialCrownScroller(
         // 每次接收到硬件旋转事件时立即取消正在运行的惯性滑动，保证用户操作的绝对优先与 0 延迟响应
         cancelFling()
 
-        val scrollPixels = if (abs(rawOrPixelDelta) <= 2.5f) {
-            rawOrPixelDelta * CrownScrollHelper.DEFAULT_STEP_PIXELS
-        } else {
-            rawOrPixelDelta
-        }
+        val scrollPixels = CrownScrollHelper.scaleDeltaToPixels(context, rawOrPixelDelta)
 
         val now = android.os.SystemClock.uptimeMillis()
         val dt = if (lastEventTime > 0L) (now - lastEventTime).coerceIn(8L, 250L) else 100L
         lastEventTime = now
 
         // 顺时针旋转向下滚动：Compose 状态需传负向偏移 -scrollPixels
-        scrollState.dispatchRawDelta(-scrollPixels)
+        val consumed = scrollState.dispatchRawDelta(-scrollPixels)
+
+        // 触顶/触底阻尼检测：物理旋转发生但内容已无法位移时触发边界撞墙微振
+        val unconsumed = abs(scrollPixels) - abs(consumed)
+        if (unconsumed > abs(scrollPixels) * 0.7f && abs(scrollPixels) >= 8f) {
+            if (now - lastBoundaryHapticTime >= 350L) {
+                lastBoundaryHapticTime = now
+                RotaryHapticManager.performBoundaryFeedback(context, view)
+            }
+        }
 
         // 单格微振响应：严格对应物理硬件转动，手转一格震一格，手停即止
         accumulatedDistance += abs(scrollPixels)
@@ -269,29 +279,39 @@ class InertialCrownScroller(
 
     private fun startFling() {
         flingJob?.cancel()
+        isFlinging = true
         flingJob = scope.launch {
-            var currentV = velocity * 1.15f
-            var lastFrameNanos = 0L
-            while (abs(currentV) > 30f && coroutineContext.isActive) {
-                androidx.compose.runtime.withFrameNanos { frameTimeNanos ->
-                    if (lastFrameNanos > 0L) {
-                        val dtSec = ((frameTimeNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
-                        val frameDelta = currentV * dtSec
-                        val consumed = scrollState.dispatchRawDelta(-frameDelta)
+            try {
+                var currentV = velocity * 1.15f
+                var lastFrameNanos = 0L
+                while (abs(currentV) > 30f && coroutineContext.isActive) {
+                    androidx.compose.runtime.withFrameNanos { frameTimeNanos ->
+                        if (lastFrameNanos > 0L) {
+                            val dtSec = ((frameTimeNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                            val frameDelta = currentV * dtSec
+                            val consumed = scrollState.dispatchRawDelta(-frameDelta)
 
-                        // 触达边界终止惯性飞滑
-                        if (abs(consumed) < abs(frameDelta) * 0.15f) {
-                            currentV = 0f
-                        } else {
-                            val frictionFactor = Math.pow(0.88, (dtSec * 60.0)).toFloat()
-                            currentV *= frictionFactor
+                            // 触达边界终止惯性飞滑并触发一次边界反馈
+                            if (abs(consumed) < abs(frameDelta) * 0.15f) {
+                                currentV = 0f
+                                val now = android.os.SystemClock.uptimeMillis()
+                                if (now - lastBoundaryHapticTime >= 350L) {
+                                    lastBoundaryHapticTime = now
+                                    RotaryHapticManager.performBoundaryFeedback(context, view)
+                                }
+                            } else {
+                                val frictionFactor = Math.pow(0.88, (dtSec * 60.0)).toFloat()
+                                currentV *= frictionFactor
+                            }
+                            // 注意：自主惯性飞滑期间绝不触发微振！物理表冠静止状态下马达保持静默，杜绝高频蜂鸣
                         }
-                        // 注意：自主惯性飞滑期间绝不触发微振！物理表冠静止状态下马达保持静默，杜绝高频蜂鸣
+                        lastFrameNanos = frameTimeNanos
                     }
-                    lastFrameNanos = frameTimeNanos
                 }
+            } finally {
+                velocity = 0f
+                isFlinging = false
             }
-            velocity = 0f
         }
     }
 }

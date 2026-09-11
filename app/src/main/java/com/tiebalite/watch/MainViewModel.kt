@@ -187,9 +187,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var homePage = 1
     private val _fontSize = MutableStateFlow(16)
     val fontSize: StateFlow<Int> = _fontSize.asStateFlow()
+    private val _crownInverted = MutableStateFlow(false)
+    val crownInverted: StateFlow<Boolean> = _crownInverted.asStateFlow()
 
     fun setFontSize(size: Int) {
         viewModelScope.launch { store.saveFontSize(size) }
+    }
+
+    fun setCrownInverted(inverted: Boolean) {
+        viewModelScope.launch { store.saveCrownInverted(inverted) }
     }
 
     init {
@@ -205,6 +211,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             store.fontSize.collect { _fontSize.value = it }
+        }
+        viewModelScope.launch {
+            store.crownInverted.collect { _crownInverted.value = it }
         }
     }
 

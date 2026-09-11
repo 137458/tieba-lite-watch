@@ -27,6 +27,12 @@ class CrownPureHelpersTest {
     }
 
     @Test
+    fun scaleDeltaToPixelsPassesThroughLargePixelDelta() {
+        val pixels = CrownScrollHelper.scaleDeltaToPixels(null, 32f)
+        assertEquals(32f, pixels, 0.001f)
+    }
+
+    @Test
     fun calculateRotaryZoomIncreasesScaleOnPositiveDelta() {
         val initial = 1.0f
         val zoomed = CrownScrollHelper.calculateRotaryZoom(initial, 36f)

@@ -27,6 +27,7 @@ class CredentialStore(private val context: Context) {
         val deviceId = stringPreferencesKey("device_id")
         val uid = stringPreferencesKey("uid")
         val fontSize = androidx.datastore.preferences.core.intPreferencesKey("font_size")
+        val crownInverted = androidx.datastore.preferences.core.booleanPreferencesKey("crown_inverted")
     }
 
     val credentials: Flow<Credentials> = context.credentialsDataStore.data.map { prefs ->
@@ -40,6 +41,10 @@ class CredentialStore(private val context: Context) {
         prefs[Keys.fontSize] ?: 16
     }
 
+    val crownInverted: Flow<Boolean> = context.credentialsDataStore.data.map { prefs ->
+        prefs[Keys.crownInverted] ?: false
+    }
+
     suspend fun saveBduss(value: String) = context.credentialsDataStore.edit {
         it[Keys.bduss] = value.trim().removePrefix("BDUSS=").substringBefore(';')
         it.remove(Keys.tbs)
@@ -50,6 +55,9 @@ class CredentialStore(private val context: Context) {
     suspend fun saveStoken(value: String) = context.credentialsDataStore.edit { it[Keys.stoken] = value }
     suspend fun saveFontSize(size: Int) = context.credentialsDataStore.edit {
         it[Keys.fontSize] = size.coerceIn(12, 22)
+    }
+    suspend fun saveCrownInverted(inverted: Boolean) = context.credentialsDataStore.edit {
+        it[Keys.crownInverted] = inverted
     }
     suspend fun clear() = context.credentialsDataStore.edit { it.clear() }
 

@@ -205,6 +205,7 @@ fun SettingsScreen(vm: MainViewModel) {
     val address by vm.serverAddress.collectAsStateWithLifecycle()
     val error by vm.serverError.collectAsStateWithLifecycle()
     val fontSize by vm.fontSize.collectAsStateWithLifecycle()
+    val crownInverted by vm.crownInverted.collectAsStateWithLifecycle()
     val isLoggedIn = credentials.bduss.isNotBlank()
 
     RotaryScalingLazyColumn {
@@ -319,6 +320,59 @@ fun SettingsScreen(vm: MainViewModel) {
                         }
                     }
                 }
+            }
+        }
+
+        // 表冠转动方向卡片
+        item("crownDirection") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF13151B))
+                    .border(0.8.dp, Color(0xFF242833), RoundedCornerShape(16.dp))
+                    .padding(11.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("表冠转动方向", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFD4D9E2))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(false to "自然方向", true to "反向滚动").forEach { (inverted, label) ->
+                        val selected = crownInverted == inverted
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) Color(0xFF1B2940) else Color(0xFF171920))
+                                .border(
+                                    0.8.dp,
+                                    if (selected) Color(0xFF4B8AE6) else Color(0xFF282C37),
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .clickable {
+                                    vm.setCrownInverted(inverted)
+                                    RotaryHapticManager.performScrollTick(null, null)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                color = if (selected) Color(0xFF8EBFFF) else Color(0xFF9EA6B4)
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = if (!crownInverted) "自然：顺时针向下浏览 / 逆时针向上回退" else "反向：顺时针向上回退 / 逆时针向下浏览",
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp,
+                    color = ReadingMuted
+                )
             }
         }
 
@@ -658,10 +712,13 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
     val context = LocalContext.current
     val view = LocalView.current
     val isActiveScreen = LocalIsActiveScreen.current
+    val crownInverted = LocalCrownInverted.current
     val focusRequester = remember { FocusRequester() }
     val request = remember(originalUrl, context) {
         ImageRequest.Builder(context)
             .data(originalUrl)
+            .size(1280, 1280)
+            .allowRgb565(true)
             .crossfade(false)
             .listener(
                 onStart = { isLoading = true },
@@ -680,21 +737,22 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
     }
 
     // 绑定物理表冠总线：旋转即时缩放 + 门限防抖震动反馈
-    DisposableEffect(originalUrl, context, view, isActiveScreen) {
+    DisposableEffect(originalUrl, context, view, isActiveScreen, crownInverted) {
         if (!isActiveScreen) {
             return@DisposableEffect onDispose {}
         }
         val unregister = com.tiebalite.watch.haptics.RotaryBus.register { delta ->
-            if (abs(delta) > 0.001f) {
+            val effectiveDelta = if (crownInverted) -delta else delta
+            if (abs(effectiveDelta) > 0.001f) {
                 val oldScale = scale
-                val newScale = CrownScrollHelper.calculateRotaryZoom(scale, delta)
+                val newScale = CrownScrollHelper.calculateRotaryZoom(scale, effectiveDelta)
                 if (newScale != oldScale) {
                     scale = newScale
                     if (newScale <= 1f) {
                         offsetX = 0f
                         offsetY = 0f
                     }
-                    accumulatedZoomDelta += abs(delta)
+                    accumulatedZoomDelta += abs(effectiveDelta)
                     if (accumulatedZoomDelta >= 0.8f) {
                         accumulatedZoomDelta = 0f
                         RotaryHapticManager.performScrollTick(context, view)
@@ -718,7 +776,8 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
             .focusRequester(focusRequester)
             .focusable()
             .onRotaryScrollEvent { event ->
-                val pixels = event.verticalScrollPixels
+                val rawPixels = event.verticalScrollPixels
+                val pixels = if (crownInverted) -rawPixels else rawPixels
                 if (abs(pixels) > 0.01f) {
                     val oldScale = scale
                     val newScale = CrownScrollHelper.calculateRotaryZoom(scale, pixels)

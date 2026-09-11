@@ -40,6 +40,7 @@ val ReadingMuted = Color(0xFFABB3BF)
 private val ReadingSurface = Color(0xFF11151B)
 
 val LocalIsActiveScreen = androidx.compose.runtime.compositionLocalOf { true }
+val LocalCrownInverted = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 @Composable
 fun RotaryScalingLazyColumn(
@@ -49,6 +50,7 @@ fun RotaryScalingLazyColumn(
     content: ScalingLazyListScope.() -> Unit
 ) {
     val isActiveScreen = LocalIsActiveScreen.current
+    val crownInverted = LocalCrownInverted.current
     val focusRequester = remember { FocusRequester() }
     val context = LocalContext.current
     val view = LocalView.current
@@ -66,12 +68,13 @@ fun RotaryScalingLazyColumn(
         }
     }
 
-    DisposableEffect(inertialScroller, isActiveScreen) {
+    DisposableEffect(inertialScroller, isActiveScreen, crownInverted) {
         if (!isActiveScreen) {
             return@DisposableEffect onDispose {}
         }
         val unregister = com.tiebalite.watch.haptics.RotaryBus.register { delta ->
-            inertialScroller.onCrownDelta(delta)
+            val effectiveDelta = if (crownInverted) -delta else delta
+            inertialScroller.onCrownDelta(effectiveDelta)
             true
         }
         onDispose {
@@ -81,12 +84,26 @@ fun RotaryScalingLazyColumn(
     }
 
     LaunchedEffect(state.isScrollInProgress) {
-        if (state.isScrollInProgress) {
+        if (state.isScrollInProgress && !inertialScroller.isFlinging) {
             inertialScroller.cancelFling()
         }
     }
 
-    BoxWithConstraints(modifier.fillMaxSize().background(Color.Black)) {
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .pointerInput(inertialScroller) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        if (event.changes.any { it.pressed }) {
+                            inertialScroller.cancelFling()
+                        }
+                    }
+                }
+            }
+    ) {
         val safeInset = maxWidth * 0.105f
         ScalingLazyColumn(
             modifier = Modifier
@@ -94,7 +111,8 @@ fun RotaryScalingLazyColumn(
                 .focusRequester(focusRequester)
                 .focusable()
                 .onRotaryScrollEvent { event ->
-                    inertialScroller.onCrownDelta(event.verticalScrollPixels)
+                    val effectiveDelta = if (crownInverted) -event.verticalScrollPixels else event.verticalScrollPixels
+                    inertialScroller.onCrownDelta(effectiveDelta)
                     true
                 },
             state = state,
