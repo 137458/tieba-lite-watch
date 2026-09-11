@@ -1,0 +1,4 @@
+-dontwarn android.os.linearmotorvibrator.**
+-keep class android.os.linearmotorvibrator.** { *; }
+-keepattributes Signature
+-keepattributes *Annotation*

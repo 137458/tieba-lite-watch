@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <!-- Local IP networks for local HTTP server BDUSS push -->
+        <domain includeSubdomains="true">127.0.0.1</domain>
+        <domain includeSubdomains="true">localhost</domain>
+        <!-- Baidu CDN image domains fallback -->
+        <domain includeSubdomains="true">baidu.com</domain>
+        <domain includeSubdomains="true">bdstatic.com</domain>
+        <domain includeSubdomains="true">tiebapic.baidu.com</domain>
+        <domain includeSubdomains="true">imgsrc.baidu.com</domain>
+        <domain includeSubdomains="true">tb2.bdstatic.com</domain>
+    </domain-config>
+</network-security-config>
