@@ -3,193 +3,98 @@ package com.tiebalite.watch.haptics
 import android.content.Context
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewConfiguration
-import android.view.ViewTreeObserver
-import androidx.compose.foundation.MutatePriority
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.ScrollableState
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.rotary.onRotaryScrollEvent
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.launch
+import kotlin.math.abs
 
-/** Activity and Compose input callbacks, registration and cleanup all run on the main thread. */
-object CrownEventRouter {
-    private val routeOwner = CrownRouteOwner()
-
-    fun register(ownerToken: Any, handler: (Float) -> Boolean, clearHandler: () -> Unit) =
-        routeOwner.register(ownerToken, handler, clearHandler)
-
-    fun unregister(ownerToken: Any) = routeOwner.unregister(ownerToken)
-    fun dispatch(pixelDelta: Float): Boolean = routeOwner.dispatch(pixelDelta)
-    fun dispatchTo(ownerToken: Any, pixelDelta: Float): Boolean = routeOwner.dispatchTo(ownerToken, pixelDelta)
-    fun setTouching(touching: Boolean) = routeOwner.setTouching(touching)
-    fun isOwner(ownerToken: Any): Boolean = routeOwner.isOwner(ownerToken)
-
-    fun isCrown(event: MotionEvent): Boolean {
-        if (event.actionMasked != MotionEvent.ACTION_SCROLL) return false
-        // Match the reference: OPPO can report crown events as pointer-class scrolls.
-        // This deliberately also accepts mouse wheels; no device-name or magnitude guesses.
-        return (event.source and InputDevice.SOURCE_ROTARY_ENCODER) == InputDevice.SOURCE_ROTARY_ENCODER ||
-            (event.source and InputDevice.SOURCE_CLASS_POINTER) != 0
-    }
-
-    /** Hardware axis units, normalized to positive forward scrolling (not Compose pixels). */
-    fun rawDelta(event: MotionEvent): Float {
-        val vertical = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
-        val raw = if (vertical.isFinite() && vertical != 0f) vertical else event.getAxisValue(MotionEvent.AXIS_SCROLL)
-        return if (raw.isFinite()) -raw else 0f
-    }
-}
-
+/**
+ * OPPO Watch (ColorOS Watch / Wear OS) 表冠转动与触觉交互管理器
+ * 源码完全对齐 E:\project\watch:
+ * 1. 0 协程/0 队列：直接调用 dispatchRawDelta 同步位移，杜绝输入粘连与手势阻塞
+ * 2. 每次转动同步触发 1 次微振（单格对齐 1 振）
+ */
 object CrownScrollHelper {
-    /** Only the raw MotionEvent path applies the platform scroll factor, with a 40px fallback. */
-    fun rawDetentsToPixels(context: Context?, rawDetents: Float): Float {
-        val factor = runCatching {
-            context?.let { ViewConfiguration.get(it).scaledVerticalScrollFactor } ?: 0f
-        }.getOrDefault(0f)
-        return CrownInputUnits.rawToPixels(rawDetents, factor)
+
+    const val DEFAULT_STEP_PIXELS = 40f
+    const val VIBRATION_THRESHOLD_PIXELS = 24f
+
+    /**
+     * 判断 MotionEvent 是否为表冠滚动事件
+     */
+    fun isCrownScrollEvent(event: MotionEvent): Boolean {
+        if (event.action != MotionEvent.ACTION_SCROLL) return false
+        val source = event.source
+        return (source and InputDevice.SOURCE_ROTARY_ENCODER) == InputDevice.SOURCE_ROTARY_ENCODER ||
+                (source and InputDevice.SOURCE_CLASS_POINTER) != 0 ||
+                (source and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE
     }
-}
 
-private class CrownScrollSession {
-    val input = CrownInputAccumulator()
-    val boundary = CrownBoundaryTracker()
-    val wake = Channel<Unit>(Channel.CONFLATED)
-    var scrolling: Job? = null
-
-    fun clear() {
-        input.clear()
-        boundary.clear()
-        scrolling?.cancel()
-        while (wake.tryReceive().isSuccess) { /* Drop stale wakeups as well as pixels. */ }
+    /**
+     * 极性归一化提取表冠旋转增量（向下滚动为正数 +，向上滚动为负数 -）
+     */
+    fun extractCrownDelta(event: MotionEvent): Float {
+        val axisScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+        val axisGeneric = event.getAxisValue(MotionEvent.AXIS_SCROLL)
+        val rawDelta = if (abs(axisScroll) > 0.0001f) axisScroll else axisGeneric
+        return -rawDelta
     }
-}
 
-fun Modifier.rotaryWithCustomHaptics(
-    scrollState: ScrollableState,
-    focusRequester: FocusRequester,
-): Modifier = composed {
-    val context = LocalContext.current
-    val view = LocalView.current
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val ownerToken = remember { Any() }
-    val session = remember(scrollState, lifecycle, view) { CrownScrollSession() }
-    val scope = rememberCoroutineScope()
-    val latestContext by rememberUpdatedState(context)
-    val latestView by rememberUpdatedState(view)
-
-    // Sleep when idle or paused. One scroll mutation drains coalesced input across display frames.
-    LaunchedEffect(session, lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+    /**
+     * 将原始表冠档位增量折算为实际屏幕像素滚动量
+     */
+    fun scaleDeltaToPixels(context: Context?, rawDelta: Float): Float {
+        if (abs(rawDelta) < 0.0001f) return 0f
+        val scrollFactor = if (context != null) {
             try {
-                for (signal in session.wake) {
-                    if (!CrownEventRouter.isOwner(ownerToken) || session.input.pending() == 0f) continue
-                    // Touch can cancel the mutation without killing the worker for future crown input.
-                    val job = launch {
-                        try {
-                            scrollState.scroll(MutatePriority.Default) {
-                                while (session.input.pending() != 0f && CrownEventRouter.isOwner(ownerToken)) {
-                                    val frame = withFrameNanos { it }
-                                    if (!CrownEventRouter.isOwner(ownerToken)) break
-                                    val requested = session.input.takeFrame(frame)
-                                    if (requested == 0f) continue
-                                    val consumed = scrollBy(requested)
-                                    val atNewEdge = session.boundary.record(requested, consumed)
-                                    if (session.input.consumeTick(consumed)) {
-                                        RotaryHapticManager.tick(latestContext, latestView)
-                                    }
-                                    if (consumed == 0f) {
-                                        session.input.clear()
-                                        if (atNewEdge) RotaryHapticManager.boundary(latestContext, latestView)
-                                    }
-                                }
-                            }
-                        } finally {
-                            session.input.clear()
-                        }
-                    }
-                    session.scrolling = job
-                    job.join()
-                    session.scrolling = null
-                }
-            } finally {
-                session.clear()
+                ViewConfiguration.get(context).scaledVerticalScrollFactor
+            } catch (_: Throwable) {
+                DEFAULT_STEP_PIXELS
             }
+        } else {
+            DEFAULT_STEP_PIXELS
         }
+        val factor = if (scrollFactor > 1f) scrollFactor else DEFAULT_STEP_PIXELS
+        return rawDelta * factor
     }
 
-    DisposableEffect(lifecycle, ownerToken, session, view, focusRequester) {
-        var focusJob: Job? = null
-        var disposed = false
+    /**
+     * 执行表冠滚动分发：精准物理移动 + 原厂齿轮微振
+     */
+    fun dispatchScroll(
+        rawOrPixelDelta: Float,
+        scrollState: ScrollableState,
+        context: Context?,
+        view: View? = null
+    ) {
+        if (abs(rawOrPixelDelta) < 0.001f) return
 
-        fun clearRoute() {
-            focusJob?.cancel()
-            CrownEventRouter.unregister(ownerToken)
-            session.clear()
-        }
-
-        fun resumeRoute() {
-            if (disposed || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !view.hasWindowFocus()) return
-            CrownEventRouter.register(ownerToken, { pixels ->
-                if (session.input.add(pixels)) {
-                    session.wake.trySend(Unit)
-                    true
-                } else false
-            }, session::clear)
-            focusJob?.cancel()
-            focusJob = scope.launch {
-                // Compose's focus node must have been attached/layout before requesting focus.
-                withFrameNanos { }
-                if (!disposed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-                    view.hasWindowFocus() && CrownEventRouter.isOwner(ownerToken)) {
-                    runCatching { focusRequester.requestFocus() }
-                }
-            }
+        val scrollPixels = if (abs(rawOrPixelDelta) <= 2.5f) {
+            rawOrPixelDelta * DEFAULT_STEP_PIXELS
+        } else {
+            rawOrPixelDelta
         }
 
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_RESUME -> resumeRoute()
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP, Lifecycle.Event.ON_DESTROY -> clearRoute()
-                else -> Unit
-            }
-        }
-        val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
-            if (hasFocus) resumeRoute() else clearRoute()
-        }
-        val treeObserver = view.viewTreeObserver
-        treeObserver.addOnWindowFocusChangeListener(focusListener)
-        lifecycle.addObserver(observer)
-        resumeRoute()
-        onDispose {
-            disposed = true
-            if (treeObserver.isAlive) treeObserver.removeOnWindowFocusChangeListener(focusListener)
-            else view.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
-            lifecycle.removeObserver(observer)
-            clearRoute()
-        }
+        // 顺时针旋转向下滚动：使用正向 dispatchRawDelta(-scrollPixels) 驱动 Compose 状态
+        scrollState.dispatchRawDelta(-scrollPixels)
+
+        // 每次有效旋转直接触发 1 次微振（单格对齐 1 振）
+        RotaryHapticManager.performScrollTick(context, view)
     }
 
-    // Compose has already scaled and signed these pixels. Never apply the raw conversion again.
-    onRotaryScrollEvent { CrownEventRouter.dispatchTo(ownerToken, it.verticalScrollPixels) }
-        .focusRequester(focusRequester)
-        .focusable()
+    /**
+     * 兼容快捷方法：处理 Compose onRotaryScrollEvent 或原始事件
+     */
+    fun handleRotaryScroll(
+        pixelDelta: Float,
+        scrollState: ScrollableState,
+        context: Context?,
+        view: View? = null
+    ) {
+        dispatchScroll(pixelDelta, scrollState, context, view)
+    }
 }
+
+fun MotionEvent.isCrownScrollEvent(): Boolean = CrownScrollHelper.isCrownScrollEvent(this)
+fun MotionEvent.getCrownScrollDelta(): Float = CrownScrollHelper.extractCrownDelta(this)
+

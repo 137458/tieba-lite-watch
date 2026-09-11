@@ -22,9 +22,13 @@ import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumnDefaults
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material.*
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.rotary.onRotaryScrollEvent
+import androidx.compose.ui.platform.LocalView
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import com.tiebalite.watch.haptics.rotaryWithCustomHaptics
+import com.tiebalite.watch.haptics.CrownScrollHelper
 import com.tiebalite.watch.model.Media
 import com.tiebalite.watch.model.MediaType
 import com.tiebalite.watch.model.ThreadSummary
@@ -40,10 +44,24 @@ fun RotaryScalingLazyColumn(
     content: ScalingLazyListScope.() -> Unit,
 ) {
     val focusRequester = remember { FocusRequester() }
+    val context = LocalContext.current
+    val view = LocalView.current
+
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+    }
+
     BoxWithConstraints(modifier.fillMaxSize().background(Color.Black)) {
         val safeInset = maxWidth * 0.105f
         ScalingLazyColumn(
-            modifier = Modifier.fillMaxSize().rotaryWithCustomHaptics(state, focusRequester),
+            modifier = Modifier
+                .fillMaxSize()
+                .focusRequester(focusRequester)
+                .focusable()
+                .onRotaryScrollEvent { event ->
+                    CrownScrollHelper.handleRotaryScroll(event.verticalScrollPixels, state, context, view)
+                    true
+                },
             state = state,
             contentPadding = PaddingValues(start = safeInset, end = safeInset, top = maxHeight * 0.20f, bottom = maxHeight * 0.30f),
             horizontalAlignment = Alignment.CenterHorizontally,

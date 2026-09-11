@@ -5,6 +5,7 @@ import android.view.MotionEvent
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
@@ -12,16 +13,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.wear.compose.material.Colors
 import androidx.wear.compose.material.MaterialTheme
-import androidx.wear.compose.navigation.SwipeDismissableNavHost
-import androidx.wear.compose.navigation.composable
-import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
-import com.tiebalite.watch.haptics.CrownEventRouter
 import com.tiebalite.watch.haptics.CrownScrollHelper
 import com.tiebalite.watch.haptics.RotaryHapticManager
 import kotlinx.coroutines.Dispatchers
@@ -33,10 +32,16 @@ import com.tiebalite.watch.ui.HomeScreen
 import com.tiebalite.watch.ui.ImageViewerScreen
 import com.tiebalite.watch.ui.SettingsScreen
 import com.tiebalite.watch.ui.ThreadScreen
-import java.net.URLDecoder
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
-import kotlin.math.abs
+
+sealed class AppScreen {
+    object Home : AppScreen()
+    object Forums : AppScreen()
+    object Settings : AppScreen()
+    data class Forum(val name: String) : AppScreen()
+    data class Thread(val tid: Long) : AppScreen()
+    data class Floor(val tid: Long, val pid: Long) : AppScreen()
+    object ImageViewer : AppScreen()
+}
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
@@ -45,11 +50,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN)
         lifecycleScope.launch(Dispatchers.Default) {
-            RotaryHapticManager.prewarm(applicationContext)
+            RotaryHapticManager.initOplusLinearmotor(applicationContext)
         }
         setContent {
             MaterialTheme(colors = watchColors) {
-                val navController = rememberSwipeDismissableNavController()
+                val backStack = remember { mutableStateListOf<AppScreen>(AppScreen.Home) }
+                val currentScreen = backStack.lastOrNull() ?: AppScreen.Home
+
+                BackHandler(enabled = backStack.size > 1) {
+                    backStack.removeAt(backStack.lastIndex)
+                }
+
                 val message by viewModel.message.collectAsStateWithLifecycle()
                 LaunchedEffect(message) {
                     message?.let {
@@ -57,24 +68,48 @@ class MainActivity : ComponentActivity() {
                         viewModel.clearMessage()
                     }
                 }
+
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
-                    SwipeDismissableNavHost(navController = navController, startDestination = "home") {
-                        composable("home") {
-                            HomeScreen(viewModel, onForums = { navController.navigate("forums") }, onSettings = { navController.navigate("settings") }, onThread = { navController.navigate("thread/$it") }, onImage = { viewModel.showImage(it); navController.navigate("image") })
-                        }
-                        composable("forums") { ForumsScreen(viewModel, onForum = { navController.navigate("forum/${encode(it)}") }) }
-                        composable("settings") { SettingsScreen(viewModel) }
-                        composable("forum/{name}") { entry ->
-                            ForumScreen(viewModel, decode(entry.arguments?.getString("name").orEmpty()), onThread = { navController.navigate("thread/$it") }, onImage = { viewModel.showImage(it); navController.navigate("image") })
-                        }
-                        composable("thread/{tid}") { entry ->
-                            val tid = entry.arguments?.getString("tid")?.toLongOrNull() ?: 0L
-                            ThreadScreen(viewModel, tid, onFloor = { pid -> navController.navigate("floor/$tid/$pid") }, onImage = { viewModel.showImage(it); navController.navigate("image") })
-                        }
-                        composable("floor/{tid}/{pid}") { entry ->
-                            FloorScreen(viewModel, entry.arguments?.getString("tid")?.toLongOrNull() ?: 0, entry.arguments?.getString("pid")?.toLongOrNull() ?: 0)
-                        }
-                        composable("image") { ImageViewerScreen(viewModel) }
+                    when (val screen = currentScreen) {
+                        is AppScreen.Home -> HomeScreen(
+                            vm = viewModel,
+                            onForums = { backStack.add(AppScreen.Forums) },
+                            onSettings = { backStack.add(AppScreen.Settings) },
+                            onThread = { backStack.add(AppScreen.Thread(it)) },
+                            onImage = {
+                                viewModel.showImage(it)
+                                backStack.add(AppScreen.ImageViewer)
+                            }
+                        )
+                        is AppScreen.Forums -> ForumsScreen(
+                            vm = viewModel,
+                            onForum = { backStack.add(AppScreen.Forum(it)) }
+                        )
+                        is AppScreen.Settings -> SettingsScreen(vm = viewModel)
+                        is AppScreen.Forum -> ForumScreen(
+                            vm = viewModel,
+                            name = screen.name,
+                            onThread = { backStack.add(AppScreen.Thread(it)) },
+                            onImage = {
+                                viewModel.showImage(it)
+                                backStack.add(AppScreen.ImageViewer)
+                            }
+                        )
+                        is AppScreen.Thread -> ThreadScreen(
+                            vm = viewModel,
+                            tid = screen.tid,
+                            onFloor = { pid -> backStack.add(AppScreen.Floor(screen.tid, pid)) },
+                            onImage = {
+                                viewModel.showImage(it)
+                                backStack.add(AppScreen.ImageViewer)
+                            }
+                        )
+                        is AppScreen.Floor -> FloorScreen(
+                            vm = viewModel,
+                            tid = screen.tid,
+                            pid = screen.pid
+                        )
+                        is AppScreen.ImageViewer -> ImageViewerScreen(vm = viewModel)
                     }
                 }
             }
@@ -82,30 +117,15 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        if (CrownEventRouter.isCrown(event)) {
-            val rawDelta = CrownEventRouter.rawDelta(event)
-            val pixels = CrownScrollHelper.rawDetentsToPixels(this, rawDelta)
-            if (abs(pixels) > 0.001f && CrownEventRouter.dispatch(pixels)) return true
+        if (super.dispatchGenericMotionEvent(event)) {
+            return true
         }
-        return super.dispatchGenericMotionEvent(event)
-    }
-
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> CrownEventRouter.setTouching(true)
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> CrownEventRouter.setTouching(false)
+        val focus = currentFocus
+        if (focus != null && focus.dispatchGenericMotionEvent(event)) {
+            return true
         }
-        return super.dispatchTouchEvent(event)
+        return false
     }
-
-    override fun onPause() {
-        // A lost window may never deliver the terminal touch event.
-        CrownEventRouter.setTouching(false)
-        super.onPause()
-    }
-
-    private fun encode(value: String) = URLEncoder.encode(value, StandardCharsets.UTF_8.name())
-    private fun decode(value: String) = URLDecoder.decode(value, StandardCharsets.UTF_8.name())
 }
 
 private val watchColors = Colors(

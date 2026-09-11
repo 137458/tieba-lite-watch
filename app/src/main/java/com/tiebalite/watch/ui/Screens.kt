@@ -33,7 +33,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
-import com.tiebalite.watch.haptics.CrownEventRouter
 import com.tiebalite.watch.haptics.RotaryHapticManager
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -248,55 +247,11 @@ fun ImageViewerScreen(vm: MainViewModel) {
     var offsetY by remember(url) { mutableFloatStateOf(0f) }
     val context = LocalContext.current
     val view = LocalView.current
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val focusRequester = remember { FocusRequester() }
-    val ownerToken = remember { Any() }
     val request = remember(url, context) { ImageRequest.Builder(context).data(url).size(466, 466).crossfade(false).build() }
 
-    DisposableEffect(lifecycle, ownerToken, view, focusRequester) {
-        fun handleCrownZoom(pixels: Float): Boolean {
-            if (abs(pixels) < 0.01f) return false
-            val oldScale = scale
-            val zoomDelta = (pixels / 160f)
-            val newScale = (scale + zoomDelta).coerceIn(1f, 4f)
-            if (newScale != oldScale) {
-                scale = newScale
-                if (newScale <= 1f) {
-                    offsetX = 0f
-                    offsetY = 0f
-                }
-                RotaryHapticManager.tick(context, view)
-                if (newScale == 1f || newScale == 4f) {
-                    RotaryHapticManager.boundary(context, view)
-                }
-                return true
-            }
-            return false
-        }
-
-        val resumeRoute = {
-            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && view.hasWindowFocus()) {
-                CrownEventRouter.register(ownerToken, ::handleCrownZoom, { })
-                runCatching { focusRequester.requestFocus() }
-            }
-        }
-        val clearRoute = {
-            CrownEventRouter.unregister(ownerToken)
-        }
-
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_RESUME -> resumeRoute()
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP, Lifecycle.Event.ON_DESTROY -> clearRoute()
-                else -> Unit
-            }
-        }
-        lifecycle.addObserver(observer)
-        resumeRoute()
-        onDispose {
-            lifecycle.removeObserver(observer)
-            clearRoute()
-        }
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
     }
 
     Box(
@@ -305,8 +260,25 @@ fun ImageViewerScreen(vm: MainViewModel) {
             .background(Color.Black)
             .focusRequester(focusRequester)
             .focusable()
-            .onRotaryScrollEvent {
-                CrownEventRouter.dispatchTo(ownerToken, it.verticalScrollPixels)
+            .onRotaryScrollEvent { event ->
+                val pixels = event.verticalScrollPixels
+                if (abs(pixels) > 0.01f) {
+                    val oldScale = scale
+                    val zoomDelta = (pixels / 160f)
+                    val newScale = (scale + zoomDelta).coerceIn(1f, 4f)
+                    if (newScale != oldScale) {
+                        scale = newScale
+                        if (newScale <= 1f) {
+                            offsetX = 0f
+                            offsetY = 0f
+                        }
+                        RotaryHapticManager.performScrollTick(context, view)
+                        if (newScale == 1f || newScale == 4f) {
+                            RotaryHapticManager.performBoundaryFeedback(context, view)
+                        }
+                    }
+                    true
+                } else false
             }
             .pointerInput(url) {
                 detectTapGestures(onDoubleTap = { scale = 1f; offsetX = 0f; offsetY = 0f })

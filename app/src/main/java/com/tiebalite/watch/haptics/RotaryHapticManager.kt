@@ -7,118 +7,202 @@ import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import android.provider.Settings
+import android.util.Log
 import android.view.HapticFeedbackConstants
 import android.view.View
 import java.lang.reflect.Method
 
+/**
+ * 表冠旋转与线性马达触觉管理器
+ * 对齐 E:\project\watch 官方逆向实现：
+ * 1. 优先调用 View 级 CLOCK_TICK（带 FLAG_IGNORE_VIEW_SETTING 与 FLAG_IGNORE_GLOBAL_SETTING），直接触发 ColorOS Watch 原厂表冠刻度感
+ * 2. 备选直调 OPPO 底层私有 linearmotor 服务（Waveform 302）
+ * 3. 通用 Android 8ms 瞬态脉冲保底
+ */
 object RotaryHapticManager {
-    private val tickThrottle = HapticThrottle(20L)
-    private val boundaryThrottle = HapticThrottle(180L)
-    private val initializationLock = Any()
 
-    private data class OemMotor(
-        val service: Any,
-        val vibrate: Method,
-        val tick: Any,
-        val boundary: Any,
-    ) {
-        fun play(atBoundary: Boolean): Boolean = runCatching {
-            val result = vibrate.invoke(service, if (atBoundary) boundary else tick)
-            // A void return is success; explicitly reported failure must still fall back.
-            result !is Boolean || result
-        }.getOrDefault(false)
-    }
+    private const val TAG = "RotaryHaptic"
 
-    private data class Capabilities(val oem: OemMotor?, val vibrator: Vibrator?)
+    @Volatile
+    private var lastVibrateTime = 0L
+    private const val MIN_TICK_INTERVAL_MS = 20L
 
-    // Publish one complete immutable snapshot, never individual partially reflected fields.
-    @Volatile private var capabilities: Capabilities? = null
+    // OPPO Linearmotor 反射缓存
+    @Volatile private var oplusLinearMotorInitialized = false
+    private var oplusLinearMotorService: Any? = null
+    private var oplusVibrateMethod: Method? = null
+    private var oplusPrebuiltTickEffect: Any? = null
+    private var oplusPrebuiltBoundaryEffect: Any? = null
 
-    private val audioAttributes by lazy {
+    // 标准 Vibrator 缓存
+    @Volatile private var cachedVibrator: Vibrator? = null
+    @Volatile private var vibratorInitialized = false
+
+    private val touchAudioAttributes: AudioAttributes by lazy {
         AudioAttributes.Builder()
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
             .build()
     }
 
-    /** Called off-main at startup, like the reference app. Never emits a vibration. */
-    fun prewarm(context: Context) = initialize(context)
+    /**
+     * 预初始化 OPPO 官方 Linearmotor 引擎
+     */
+    fun initOplusLinearmotor(context: Context) {
+        if (oplusLinearMotorInitialized) return
+        synchronized(this) {
+            if (oplusLinearMotorInitialized) return
+            try {
+                val appContext = context.applicationContext
+                val service = appContext.getSystemService("linearmotor")
+                if (service != null) {
+                    val serviceClass = service.javaClass
+                    val hasMotorMethod = serviceClass.getMethod("hasLinearMotorVibrator").apply { isAccessible = true }
+                    val hasMotor = hasMotorMethod.invoke(service) as? Boolean ?: false
 
-    fun initialize(context: Context) {
-        if (capabilities != null) return
-        synchronized(initializationLock) {
-            if (capabilities != null) return
-            val appContext = context.applicationContext
-            val oem = runCatching {
-                val motor = appContext.getSystemService("linearmotor") ?: return@runCatching null
-                val hasMotor = motor.javaClass.getMethod("hasLinearMotorVibrator")
-                    .apply { isAccessible = true }.invoke(motor) as? Boolean ?: false
-                if (!hasMotor) return@runCatching null
-                val builder = Class.forName("android.os.linearmotorvibrator.WaveformEffect\$Builder")
-                val constructor = builder.getDeclaredConstructor().apply { isAccessible = true }
-                val setStrength = builder.getMethod("setEffectStrength", Int::class.javaPrimitiveType)
-                    .apply { isAccessible = true }
-                val setType = builder.getMethod("setEffectType", Int::class.javaPrimitiveType)
-                    .apply { isAccessible = true }
-                val setLoop = builder.getMethod("setEffectLoop", Boolean::class.javaPrimitiveType)
-                    .apply { isAccessible = true }
-                val build = builder.getMethod("build").apply { isAccessible = true }
-                fun effect(type: Int): Any {
-                    val instance = constructor.newInstance()
-                    setStrength.invoke(instance, 2)
-                    setType.invoke(instance, type)
-                    setLoop.invoke(instance, false)
-                    return requireNotNull(build.invoke(instance))
+                    if (hasMotor) {
+                        oplusLinearMotorService = service
+                        val builderClass = Class.forName("android.os.linearmotorvibrator.WaveformEffect\$Builder")
+                        val buildMethod = builderClass.getMethod("build").apply { isAccessible = true }
+                        val setStrengthMethod = builderClass.getMethod("setEffectStrength", Int::class.javaPrimitiveType).apply { isAccessible = true }
+                        val setTypeMethod = builderClass.getMethod("setEffectType", Int::class.javaPrimitiveType).apply { isAccessible = true }
+                        val setLoopMethod = builderClass.getMethod("setEffectLoop", Boolean::class.javaPrimitiveType).apply { isAccessible = true }
+
+                        // 构造 302 官方表冠齿轮微振波形
+                        val tickBuilder = builderClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
+                        setStrengthMethod.invoke(tickBuilder, 2)
+                        setTypeMethod.invoke(tickBuilder, 302)
+                        setLoopMethod.invoke(tickBuilder, false)
+                        oplusPrebuiltTickEffect = buildMethod.invoke(tickBuilder)
+
+                        // 构造 301 触底边界波形
+                        val boundaryBuilder = builderClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
+                        setStrengthMethod.invoke(boundaryBuilder, 2)
+                        setTypeMethod.invoke(boundaryBuilder, 301)
+                        setLoopMethod.invoke(boundaryBuilder, false)
+                        oplusPrebuiltBoundaryEffect = buildMethod.invoke(boundaryBuilder)
+
+                        oplusVibrateMethod = serviceClass.getMethod("vibrate", oplusPrebuiltTickEffect!!.javaClass).apply { isAccessible = true }
+                        Log.i(TAG, "OPPO Official Linearmotor initialized successfully (Waveform 302)")
+                    }
                 }
-                val tick = effect(302)
-                val boundary = effect(301)
-                val vibrate = motor.javaClass.getMethod("vibrate", tick.javaClass).apply { isAccessible = true }
-                OemMotor(motor, vibrate, tick, boundary)
-            }.getOrNull()
-            // OEM reflection failure must not prevent the standard vibrator from being discovered.
-            capabilities = Capabilities(oem, findVibrator(appContext))
+            } catch (e: Throwable) {
+                Log.w(TAG, "Linearmotor reflection failed: ${e.message}", e)
+            }
+            oplusLinearMotorInitialized = true
         }
     }
 
-    private fun findVibrator(context: Context): Vibrator? = runCatching {
-        val appContext = context.applicationContext
-        val managed = if (Build.VERSION.SDK_INT >= 31) {
-            (appContext.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
-        } else null
-        @Suppress("DEPRECATION")
-        managed ?: appContext.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-    }.getOrNull()
-
-    private fun feedbackEnabled(context: Context, view: View?): Boolean {
-        if (view?.isHapticFeedbackEnabled == false) return false
-        // A declined View call alone does not mean the user disabled haptics (OEM support varies).
-        // Check the actual setting before *all* paths; missing/unreadable settings retain fallback.
-        return runCatching {
-            Settings.System.getInt(context.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) != 0
-        }.getOrDefault(true)
-    }
-
-    fun tick(context: Context, view: View? = null) = feedback(context, view, atBoundary = false)
-    fun boundary(context: Context, view: View? = null) = feedback(context, view, atBoundary = true)
-
-    private fun feedback(context: Context, view: View?, atBoundary: Boolean) {
-        if (!feedbackEnabled(context, view)) return
-        val throttle = if (atBoundary) boundaryThrottle else tickThrottle
-        if (!throttle.tryAcquire(SystemClock.uptimeMillis())) return
-        val ready = capabilities
-        if (ready?.oem?.play(atBoundary) == true) return
-        val constant = if (atBoundary) HapticFeedbackConstants.LONG_PRESS else HapticFeedbackConstants.CLOCK_TICK
-        if (runCatching { view?.performHapticFeedback(constant) == true }.getOrDefault(false)) return
-        // Never wait on the off-main reflection lock on the input/frame thread. While warming,
-        // View and the standard vibrator remain usable, with no deferred vibration replay.
-        val vibrator = if (ready != null) ready.vibrator else findVibrator(context)
-        runCatching {
-            if (vibrator?.hasVibrator() == true) {
-                val effect = if (atBoundary) VibrationEffect.createOneShot(24, 180)
-                else VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
-                vibrator.vibrate(effect, audioAttributes)
+    private fun getVibratorFast(context: Context): Vibrator? {
+        if (!vibratorInitialized) {
+            synchronized(this) {
+                if (!vibratorInitialized) {
+                    val appContext = context.applicationContext
+                    cachedVibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        val manager = appContext.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                        manager?.defaultVibrator
+                    } else {
+                        @Suppress("DEPRECATION")
+                        appContext.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                    }
+                    vibratorInitialized = true
+                }
             }
         }
+        return cachedVibrator
+    }
+
+    /**
+     * 触发表冠旋转一格时的微振反馈
+     */
+    fun performScrollTick(context: Context?, view: View? = null) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastVibrateTime < MIN_TICK_INTERVAL_MS) {
+            return
+        }
+        lastVibrateTime = now
+
+        // 1. View 级触觉反馈（ColorOS Watch 原生支持）
+        view?.let { v ->
+            try {
+                val flags = HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING or
+                        HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
+                if (v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK, flags)) {
+                    return
+                }
+            } catch (_: Throwable) {}
+        }
+
+        if (context == null) return
+
+        // 2. OPPO 私有 Linearmotor 原厂 302 瞬态齿轮波形
+        try {
+            if (!oplusLinearMotorInitialized) {
+                initOplusLinearmotor(context)
+            }
+            if (oplusLinearMotorService != null && oplusVibrateMethod != null && oplusPrebuiltTickEffect != null) {
+                oplusVibrateMethod!!.invoke(oplusLinearMotorService, oplusPrebuiltTickEffect)
+                return
+            }
+        } catch (_: Throwable) {}
+
+        // 3. 通用 Android 马达极短瞬态脉冲保底（8ms 瞬态杜绝拖尾）
+        try {
+            val vibrator = getVibratorFast(context)
+            if (vibrator != null && vibrator.hasVibrator()) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    vibrator.vibrate(
+                        VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK),
+                        touchAudioAttributes
+                    )
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vibrator.vibrate(
+                        VibrationEffect.createOneShot(8, 120),
+                        touchAudioAttributes
+                    )
+                }
+            }
+        } catch (_: Throwable) {}
+    }
+
+    /**
+     * 触底/触顶边界振感
+     */
+    fun performBoundaryFeedback(context: Context?, view: View? = null) {
+        view?.let { v ->
+            try {
+                val flags = HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING or
+                        HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
+                if (v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, flags)) {
+                    return
+                }
+            } catch (_: Throwable) {}
+        }
+
+        if (context == null) return
+        try {
+            if (!oplusLinearMotorInitialized) {
+                initOplusLinearmotor(context)
+            }
+            if (oplusLinearMotorService != null && oplusVibrateMethod != null && oplusPrebuiltBoundaryEffect != null) {
+                oplusVibrateMethod!!.invoke(oplusLinearMotorService, oplusPrebuiltBoundaryEffect)
+                return
+            }
+        } catch (_: Throwable) {}
+
+        try {
+            val vibrator = getVibratorFast(context)
+            if (vibrator != null && vibrator.hasVibrator()) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vibrator.vibrate(
+                        VibrationEffect.createOneShot(24, 255),
+                        touchAudioAttributes
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(24)
+                }
+            }
+        } catch (_: Throwable) {}
     }
 }
