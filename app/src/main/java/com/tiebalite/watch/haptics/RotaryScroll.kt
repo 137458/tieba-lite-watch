@@ -218,7 +218,6 @@ class InertialCrownScroller(
     private var velocity = 0f
     private var lastEventTime = 0L
     private var accumulatedDistance = 0f
-    private var lastTickTime = 0L
 
     fun cancelFling() {
         flingJob?.cancel()
@@ -228,6 +227,9 @@ class InertialCrownScroller(
 
     fun onCrownDelta(rawOrPixelDelta: Float) {
         if (abs(rawOrPixelDelta) < 0.001f) return
+
+        // 每次接收到硬件旋转事件时立即取消正在运行的惯性滑动，保证用户操作的绝对优先与 0 延迟响应
+        cancelFling()
 
         val scrollPixels = if (abs(rawOrPixelDelta) <= 2.5f) {
             rawOrPixelDelta * CrownScrollHelper.DEFAULT_STEP_PIXELS
@@ -242,11 +244,10 @@ class InertialCrownScroller(
         // 顺时针旋转向下滚动：Compose 状态需传负向偏移 -scrollPixels
         scrollState.dispatchRawDelta(-scrollPixels)
 
-        // 单格微振响应
+        // 单格微振响应：严格对应物理硬件转动，手转一格震一格，手停即止
         accumulatedDistance += abs(scrollPixels)
         if (accumulatedDistance >= CrownScrollHelper.VIBRATION_THRESHOLD_PIXELS) {
             accumulatedDistance = 0f
-            lastTickTime = now
             RotaryHapticManager.performScrollTick(context, view)
         }
 
@@ -260,12 +261,9 @@ class InertialCrownScroller(
             instantVelocity
         }
 
-        // 当旋转速度达到惯性触发门限时启动/刷新平滑惯性飞滑
-        if (abs(velocity) >= 280f) {
+        // 当旋转速度达到较高门限时启动平滑惯性飞滑（450px/s 门限，快速甩拨才触发）
+        if (abs(velocity) >= 450f) {
             startFling()
-        } else {
-            flingJob?.cancel()
-            flingJob = null
         }
     }
 
@@ -285,18 +283,10 @@ class InertialCrownScroller(
                         if (abs(consumed) < abs(frameDelta) * 0.15f) {
                             currentV = 0f
                         } else {
-                            val frictionFactor = Math.pow(0.92, (dtSec * 60.0)).toFloat()
+                            val frictionFactor = Math.pow(0.88, (dtSec * 60.0)).toFloat()
                             currentV *= frictionFactor
                         }
-
-                        // 飞滑过程中的渐进机械微振（防连震最小间隔 35ms）
-                        accumulatedDistance += abs(frameDelta)
-                        val now = android.os.SystemClock.uptimeMillis()
-                        if (accumulatedDistance >= CrownScrollHelper.VIBRATION_THRESHOLD_PIXELS && (now - lastTickTime >= 35L)) {
-                            accumulatedDistance = 0f
-                            lastTickTime = now
-                            RotaryHapticManager.performScrollTick(context, view)
-                        }
+                        // 注意：自主惯性飞滑期间绝不触发微振！物理表冠静止状态下马达保持静默，杜绝高频蜂鸣
                     }
                     lastFrameNanos = frameTimeNanos
                 }

@@ -657,6 +657,7 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
     var accumulatedZoomDelta by remember(originalUrl) { mutableFloatStateOf(0f) }
     val context = LocalContext.current
     val view = LocalView.current
+    val isActiveScreen = LocalIsActiveScreen.current
     val focusRequester = remember { FocusRequester() }
     val request = remember(originalUrl, context) {
         ImageRequest.Builder(context)
@@ -670,12 +671,19 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
             .build()
     }
 
-    LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
+    LaunchedEffect(isActiveScreen) {
+        if (isActiveScreen) {
+            try {
+                focusRequester.requestFocus()
+            } catch (_: Throwable) {}
+        }
     }
 
     // 绑定物理表冠总线：旋转即时缩放 + 门限防抖震动反馈
-    DisposableEffect(originalUrl, context, view) {
+    DisposableEffect(originalUrl, context, view, isActiveScreen) {
+        if (!isActiveScreen) {
+            return@DisposableEffect onDispose {}
+        }
         val unregister = com.tiebalite.watch.haptics.RotaryBus.register { delta ->
             if (abs(delta) > 0.001f) {
                 val oldScale = scale

@@ -39,13 +39,16 @@ import com.tiebalite.watch.model.ThreadSummary
 val ReadingMuted = Color(0xFFABB3BF)
 private val ReadingSurface = Color(0xFF11151B)
 
+val LocalIsActiveScreen = androidx.compose.runtime.compositionLocalOf { true }
+
 @Composable
 fun RotaryScalingLazyColumn(
     modifier: Modifier = Modifier,
     state: androidx.wear.compose.foundation.lazy.ScalingLazyListState = rememberScalingLazyListState(initialCenterItemIndex = 0),
     showTimeText: Boolean = true,
-    content: ScalingLazyListScope.() -> Unit,
+    content: ScalingLazyListScope.() -> Unit
 ) {
+    val isActiveScreen = LocalIsActiveScreen.current
     val focusRequester = remember { FocusRequester() }
     val context = LocalContext.current
     val view = LocalView.current
@@ -55,17 +58,30 @@ fun RotaryScalingLazyColumn(
         InertialCrownScroller(coroutineScope, state, context, view)
     }
 
-    LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
+    LaunchedEffect(isActiveScreen) {
+        if (isActiveScreen) {
+            try {
+                focusRequester.requestFocus()
+            } catch (_: Throwable) {}
+        }
     }
 
-    DisposableEffect(inertialScroller) {
+    DisposableEffect(inertialScroller, isActiveScreen) {
+        if (!isActiveScreen) {
+            return@DisposableEffect onDispose {}
+        }
         val unregister = com.tiebalite.watch.haptics.RotaryBus.register { delta ->
             inertialScroller.onCrownDelta(delta)
             true
         }
         onDispose {
             unregister()
+            inertialScroller.cancelFling()
+        }
+    }
+
+    LaunchedEffect(state.isScrollInProgress) {
+        if (state.isScrollInProgress) {
             inertialScroller.cancelFling()
         }
     }
@@ -77,14 +93,6 @@ fun RotaryScalingLazyColumn(
                 .fillMaxSize()
                 .focusRequester(focusRequester)
                 .focusable()
-                .pointerInput(inertialScroller) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                            inertialScroller.cancelFling()
-                        }
-                    }
-                }
                 .onRotaryScrollEvent { event ->
                     inertialScroller.onCrownDelta(event.verticalScrollPixels)
                     true

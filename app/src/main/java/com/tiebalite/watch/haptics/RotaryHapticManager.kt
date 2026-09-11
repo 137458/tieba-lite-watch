@@ -25,7 +25,7 @@ object RotaryHapticManager {
 
     @Volatile
     private var lastVibrateTime = 0L
-    private const val MIN_TICK_INTERVAL_MS = 32L
+    private const val MIN_TICK_INTERVAL_MS = 50L
 
     // OPPO Linearmotor 反射缓存
     @Volatile private var oplusLinearMotorInitialized = false

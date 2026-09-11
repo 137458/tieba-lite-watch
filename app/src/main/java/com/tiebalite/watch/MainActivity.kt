@@ -80,55 +80,58 @@ class MainActivity : ComponentActivity() {
                     backgroundKey = if (backStack.size > 1) backStack[backStack.size - 2] else "base",
                     contentKey = currentScreen,
                 ) { isBackground: Boolean ->
-                    val screenToRender = if (isBackground && backStack.size > 1) {
-                        backStack[backStack.size - 2]
-                    } else {
-                        currentScreen
-                    }
+                    val isActive = !isBackground
+                    androidx.compose.runtime.CompositionLocalProvider(com.tiebalite.watch.ui.LocalIsActiveScreen provides isActive) {
+                        val screenToRender = if (isBackground && backStack.size > 1) {
+                            backStack[backStack.size - 2]
+                        } else {
+                            currentScreen
+                        }
 
-                    when (val screen = screenToRender) {
-                        is AppScreen.Home -> HomeScreen(
-                            vm = viewModel,
-                            onForums = { backStack.add(AppScreen.Forums) },
-                            onSettings = { backStack.add(AppScreen.Settings) },
-                            onThread = { backStack.add(AppScreen.Thread(it)) },
-                            onImage = {
-                                viewModel.showImage(it)
-                                backStack.add(AppScreen.ImageViewer)
-                            }
-                        )
-                        is AppScreen.Forums -> ForumsScreen(
-                            vm = viewModel,
-                            onForum = { backStack.add(AppScreen.Forum(it)) }
-                        )
-                        is AppScreen.Settings -> SettingsScreen(vm = viewModel)
-                        is AppScreen.Forum -> ForumScreen(
-                            vm = viewModel,
-                            name = screen.name,
-                            onThread = { backStack.add(AppScreen.Thread(it)) },
-                            onImage = {
-                                viewModel.showImage(it)
-                                backStack.add(AppScreen.ImageViewer)
-                            }
-                        )
-                        is AppScreen.Thread -> ThreadScreen(
-                            vm = viewModel,
-                            tid = screen.tid,
-                            onFloor = { pid -> backStack.add(AppScreen.Floor(screen.tid, pid)) },
-                            onImage = {
-                                viewModel.showImage(it)
-                                backStack.add(AppScreen.ImageViewer)
-                            }
-                        )
-                        is AppScreen.Floor -> FloorScreen(
-                            vm = viewModel,
-                            tid = screen.tid,
-                            pid = screen.pid
-                        )
-                        is AppScreen.ImageViewer -> ImageViewerScreen(
-                            vm = viewModel,
-                            onBack = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }
-                        )
+                        when (val screen = screenToRender) {
+                            is AppScreen.Home -> HomeScreen(
+                                vm = viewModel,
+                                onForums = { backStack.add(AppScreen.Forums) },
+                                onSettings = { backStack.add(AppScreen.Settings) },
+                                onThread = { backStack.add(AppScreen.Thread(it)) },
+                                onImage = {
+                                    viewModel.showImage(it)
+                                    backStack.add(AppScreen.ImageViewer)
+                                }
+                            )
+                            is AppScreen.Forums -> ForumsScreen(
+                                vm = viewModel,
+                                onForum = { backStack.add(AppScreen.Forum(it)) }
+                            )
+                            is AppScreen.Settings -> SettingsScreen(vm = viewModel)
+                            is AppScreen.Forum -> ForumScreen(
+                                vm = viewModel,
+                                name = screen.name,
+                                onThread = { backStack.add(AppScreen.Thread(it)) },
+                                onImage = {
+                                    viewModel.showImage(it)
+                                    backStack.add(AppScreen.ImageViewer)
+                                }
+                            )
+                            is AppScreen.Thread -> ThreadScreen(
+                                vm = viewModel,
+                                tid = screen.tid,
+                                onFloor = { pid -> backStack.add(AppScreen.Floor(screen.tid, pid)) },
+                                onImage = {
+                                    viewModel.showImage(it)
+                                    backStack.add(AppScreen.ImageViewer)
+                                }
+                            )
+                            is AppScreen.Floor -> FloorScreen(
+                                vm = viewModel,
+                                tid = screen.tid,
+                                pid = screen.pid
+                            )
+                            is AppScreen.ImageViewer -> ImageViewerScreen(
+                                vm = viewModel,
+                                onBack = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }
+                            )
+                        }
                     }
                 }
             }
