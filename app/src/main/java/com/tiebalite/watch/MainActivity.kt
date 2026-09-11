@@ -69,8 +69,24 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                Box(Modifier.fillMaxSize().background(Color.Black)) {
-                    when (val screen = currentScreen) {
+                androidx.wear.compose.material.SwipeToDismissBox(
+                    onDismissed = {
+                        if (backStack.size > 1) {
+                            backStack.removeAt(backStack.lastIndex)
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize().background(Color.Black),
+                    hasBackground = backStack.size > 1,
+                    backgroundKey = if (backStack.size > 1) backStack[backStack.size - 2] else "base",
+                    contentKey = currentScreen,
+                ) { isBackground: Boolean ->
+                    val screenToRender = if (isBackground && backStack.size > 1) {
+                        backStack[backStack.size - 2]
+                    } else {
+                        currentScreen
+                    }
+
+                    when (val screen = screenToRender) {
                         is AppScreen.Home -> HomeScreen(
                             vm = viewModel,
                             onForums = { backStack.add(AppScreen.Forums) },
@@ -120,6 +136,12 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (CrownScrollHelper.isCrownScrollEvent(event)) {
+            val delta = CrownScrollHelper.extractCrownDelta(event)
+            if (delta != 0f && com.tiebalite.watch.haptics.RotaryBus.dispatch(delta)) {
+                return true
+            }
+        }
         if (super.dispatchGenericMotionEvent(event)) {
             return true
         }

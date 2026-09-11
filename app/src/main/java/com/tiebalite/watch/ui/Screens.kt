@@ -54,13 +54,31 @@ fun HomeScreen(
 ) {
     val credentials by vm.credentials.collectAsStateWithLifecycle()
     val state by vm.home.collectAsStateWithLifecycle()
+    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
+    val scope = rememberCoroutineScope()
+
     LaunchedEffect(credentials.bduss, credentials.stoken) {
         if (credentials.bduss.isNotBlank()) vm.loadHome()
     }
     val threads = remember(state) { validItems((state as? LoadState.Ready)?.value.orEmpty()) { it.id } }
     val isLoggedIn = credentials.bduss.isNotBlank()
+    val isRefreshing = (state as? LoadState.Ready)?.refreshing == true
 
-    RotaryScalingLazyColumn {
+    // 智能触底检测：滑动接近末尾自动流式加载更多推荐帖子
+    LaunchedEffect(listState, isLoggedIn, threads.size) {
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            val total = layout.totalItemsCount
+            val last = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 3 && last >= total - 2
+        }.collect { nearEnd ->
+            if (nearEnd && isLoggedIn && (state is LoadState.Ready) && !(state as LoadState.Ready).refreshing) {
+                vm.loadHome(refresh = false, append = true)
+            }
+        }
+    }
+
+    RotaryScalingLazyColumn(state = listState) {
         item("title") { PageTitle("贴吧轻腕", "腕上阅读 · 为你推荐") }
         item("navigation") {
             Row(
@@ -144,13 +162,21 @@ fun HomeScreen(
                 }
             }
         } else {
-            loadStatus(state) { vm.loadHome(true) }
+            loadStatus(state) { vm.loadHome(refresh = true) }
             if (state is LoadState.Ready && threads.isEmpty()) {
                 item("empty") { ReadingNote("暂无推荐内容") }
             }
             items(threads, key = { "thread:${it.id}" }) { ThreadCard(it, { onThread(it.id) }, onImage) }
             if (state is LoadState.Ready && threads.isNotEmpty()) {
-                item("refresh") { ActionChip("换一批推荐", { vm.loadHome(true) }) }
+                item("loadMore") {
+                    LoadMoreChip(
+                        hasMore = true,
+                        refreshing = isRefreshing,
+                        onLoadMore = { vm.loadHome(refresh = false, append = true) }
+                    )
+                }
+                item("refresh") { ActionChip("换一批推荐", { vm.loadHome(refresh = true) }) }
+                item("backToTop") { BackToTopChip { scope.launch { listState.animateScrollToItem(0) } } }
             }
         }
     }
@@ -223,24 +249,30 @@ fun SettingsScreen(vm: MainViewModel) {
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        CompactChip(
-                            onClick = { vm.verifyLogin() },
-                            label = { Text("验证登录", fontSize = 11.sp) },
-                            modifier = Modifier.weight(1f),
-                            colors = ChipDefaults.chipColors(
-                                backgroundColor = Color(0xFF1E222D),
-                                contentColor = Color(0xFF8EBFFF)
-                            )
-                        )
-                        CompactChip(
-                            onClick = { vm.clearCredentials() },
-                            label = { Text("退出登录", fontSize = 11.sp) },
-                            modifier = Modifier.weight(1f),
-                            colors = ChipDefaults.chipColors(
-                                backgroundColor = Color(0xFF26181B),
-                                contentColor = Color(0xFFFF8E8E)
-                            )
-                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF1E222D))
+                                .border(0.8.dp, Color(0xFF2A3448), RoundedCornerShape(10.dp))
+                                .clickable { vm.verifyLogin() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("验证登录", fontSize = 11.5.sp, color = Color(0xFF8EBFFF), fontWeight = FontWeight.Medium)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF26181B))
+                                .border(0.8.dp, Color(0xFF48252C), RoundedCornerShape(10.dp))
+                                .clickable { vm.clearCredentials() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("退出登录", fontSize = 11.5.sp, color = Color(0xFFFF8E8E), fontWeight = FontWeight.Medium)
+                        }
                     }
                 }
             }
@@ -387,9 +419,6 @@ fun ForumScreen(vm: MainViewModel, name: String, onThread: (Long) -> Unit, onIma
     }
 }
 
-private data class ReadablePost(val post: Post, val blocks: List<String>)
-private data class ReadableReply(val post: SubPost, val blocks: List<String>)
-
 @Composable
 fun ThreadScreen(vm: MainViewModel, tid: Long, onFloor: (Long) -> Unit, onImage: (String) -> Unit) {
     val flow = remember(vm, tid) { vm.threadState(tid) }
@@ -400,26 +429,17 @@ fun ThreadScreen(vm: MainViewModel, tid: Long, onFloor: (Long) -> Unit, onImage:
     val scope = rememberCoroutineScope()
     LaunchedEffect(tid, credentials.bduss, credentials.stoken) { vm.loadThread(tid) }
     val page = (state as? LoadState.Ready)?.value
-    val posts = remember(page) { validItems(page?.posts.orEmpty()) { it.id }.map { ReadablePost(it, readingBlocks(it.content)) } }
+    val posts = remember(page) { validItems(page?.posts.orEmpty()) { it.id } }
+
     RotaryScalingLazyColumn(state = listState) {
         item("title") { PageTitle(page?.title?.ifBlank { "帖子详情" } ?: "帖子详情", page?.forum?.name?.let { "${it}吧 · 正文" }) }
         loadStatus(state) { vm.loadThread(tid, true) }
         if (page != null && posts.isEmpty()) item("empty") { ReadingNote("暂无楼层内容") }
-        posts.forEach { (post, blocks) ->
-            item("post:${post.id}:header") {
-                PostFloorHeader(floor = post.floor, author = post.author.label)
-            }
-            blocks.forEachIndexed { index, text -> item("post:${post.id}:text:$index") { BodyText(text, fontSize) } }
-            val media = post.media.firstOrNull() ?: post.videoCover.takeIf { it.isNotBlank() }?.let { Media(it, type = MediaType.VIDEO) }
-            if (media != null) item("post:${post.id}:media") { WatchImage(media, onImage) }
-            if (blocks.isEmpty() && media == null) item("post:${post.id}:empty") { ReadingNote("此楼暂无可显示内容") }
-            if (post.replyCount > 0 || post.subPosts.isNotEmpty()) item("post:${post.id}:replies") {
-                ActionChip("查看楼中楼", { onFloor(post.id) }, "${maxOf(post.replyCount, post.subPosts.size)} 条回复")
-            }
-            item("post:${post.id}:divider") {
-                Box(Modifier.fillMaxWidth(0.85f).height(0.8.dp).background(Color(0xFF222732)))
-            }
+
+        items(posts, key = { "post:${it.id}" }) { post ->
+            PostCard(post = post, fontSize = fontSize, onFloor = onFloor, onImage = onImage)
         }
+
         if (page != null) {
             item("loadMore") {
                 LoadMoreChip(page.hasMore, (state as? LoadState.Ready)?.refreshing == true) {
@@ -442,20 +462,17 @@ fun FloorScreen(vm: MainViewModel, tid: Long, pid: Long) {
     val scope = rememberCoroutineScope()
     LaunchedEffect(tid, pid, credentials.bduss, credentials.stoken) { vm.loadFloor(tid, pid) }
     val page = (state as? LoadState.Ready)?.value
-    val replies = remember(page) { validItems(page?.posts.orEmpty()) { it.id }.map { ReadableReply(it, readingBlocks(it.content)) } }
+    val replies = remember(page) { validItems(page?.posts.orEmpty()) { it.id } }
+
     RotaryScalingLazyColumn(state = listState) {
         item("title") { PageTitle("楼中楼", "继续对话") }
         loadStatus(state) { vm.loadFloor(tid, pid, true) }
         if (page != null && replies.isEmpty()) item("empty") { ReadingNote("还没有回复") }
-        replies.forEach { (post, blocks) ->
-            item("reply:${post.id}:header") {
-                PostFloorHeader(floor = 0, author = post.author.label)
-            }
-            blocks.forEachIndexed { index, text -> item("reply:${post.id}:text:$index") { BodyText(text, fontSize) } }
-            item("reply:${post.id}:divider") {
-                Box(Modifier.fillMaxWidth(0.85f).height(0.8.dp).background(Color(0xFF222732)))
-            }
+
+        items(replies, key = { "reply:${it.id}" }) { post ->
+            SubPostCard(post = post, fontSize = fontSize)
         }
+
         if (page != null) {
             item("loadMore") {
                 LoadMoreChip(page.hasMore, (state as? LoadState.Ready)?.refreshing == true) {
@@ -464,6 +481,156 @@ fun FloorScreen(vm: MainViewModel, tid: Long, pid: Long) {
             }
             item("refresh") { ActionChip("刷新回复", { vm.loadFloor(tid, pid, true) }) }
             item("backToTop") { BackToTopChip { scope.launch { listState.animateScrollToItem(0) } } }
+        }
+    }
+}
+
+@Composable
+private fun PostCard(
+    post: Post,
+    fontSize: Int,
+    onFloor: (Long) -> Unit,
+    onImage: (String) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF13151B))
+            .border(0.8.dp, Color(0xFF242833), RoundedCornerShape(16.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // 楼层头部：楼主标识与作者信息
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(if (post.floor == 1) Color(0xFF1E283C) else Color(0xFF1B1E28))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = when (post.floor) {
+                        1 -> "楼主"
+                        0 -> "回复"
+                        else -> "${post.floor} 楼"
+                    },
+                    fontSize = 11.sp,
+                    fontWeight = if (post.floor == 1) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (post.floor == 1) Color(0xFF68A9FF) else Color(0xFF9098A6)
+                )
+            }
+            Text(
+                text = post.author.label,
+                color = Color(0xFFD4D9E2),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // 正文内容：自然连贯文本流排版，行高 1.55 倍，杜绝生硬截断
+        if (post.content.isNotBlank()) {
+            val lineHeight = (fontSize * 1.55f).sp
+            Text(
+                text = post.content.trim(),
+                fontSize = fontSize.sp,
+                lineHeight = lineHeight,
+                color = Color(0xFFECEFF4),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        // 媒体内容
+        val media = post.media.firstOrNull() ?: post.videoCover.takeIf { it.isNotBlank() }?.let { Media(it, type = MediaType.VIDEO) }
+        if (media != null) {
+            WatchImage(media, onImage)
+        }
+
+        if (post.content.isBlank() && media == null) {
+            ReadingNote("此楼暂无可显示内容")
+        }
+
+        // 楼中楼回复入口胶囊
+        if (post.replyCount > 0 || post.subPosts.isNotEmpty()) {
+            val replyCount = maxOf(post.replyCount, post.subPosts.size)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF181C26))
+                    .border(0.6.dp, Color(0xFF283042), RoundedCornerShape(10.dp))
+                    .clickable { onFloor(post.id) }
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "查看 $replyCount 条楼中楼回复 →",
+                    fontSize = 11.5.sp,
+                    color = Color(0xFF68A9FF),
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubPostCard(
+    post: SubPost,
+    fontSize: Int
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF13151B))
+            .border(0.8.dp, Color(0xFF242833), RoundedCornerShape(14.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xFF1B1E28))
+                    .padding(horizontal = 5.dp, vertical = 1.5.dp)
+            ) {
+                Text(
+                    text = "回复",
+                    fontSize = 10.5.sp,
+                    color = Color(0xFF9098A6)
+                )
+            }
+            Text(
+                text = post.author.label,
+                color = Color(0xFFD4D9E2),
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        if (post.content.isNotBlank()) {
+            val lineHeight = (fontSize * 1.50f).sp
+            Text(
+                text = post.content.trim(),
+                fontSize = fontSize.sp,
+                lineHeight = lineHeight,
+                color = Color(0xFFECEFF4),
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }
@@ -477,47 +644,6 @@ private fun <T> ScalingLazyListScope.loadStatus(state: LoadState<T>, retry: () -
             state.refreshError?.let { message -> item("refreshError") { ErrorItem("更新未完成：$message", retry) } }
         }
     }
-}
-
-@Composable
-private fun PostFloorHeader(floor: Int, author: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(4.dp))
-                .background(if (floor == 1) Color(0xFF1E283C) else Color(0xFF181B22))
-                .padding(horizontal = 5.dp, vertical = 1.5.dp)
-        ) {
-            Text(
-                text = when (floor) {
-                    1 -> "楼主"
-                    0 -> "回复"
-                    else -> "$floor 楼"
-                },
-                fontSize = 10.5.sp,
-                fontWeight = if (floor == 1) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (floor == 1) Color(0xFF68A9FF) else Color(0xFF9098A6)
-            )
-        }
-        Text(
-            text = author,
-            color = Color(0xFFD4D9E2),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun BodyText(text: String, fontSize: Int = 16) {
-    val lineHeight = (fontSize * 1.55f).sp
-    Text(text, modifier = Modifier.fillMaxWidth(), fontSize = fontSize.sp, lineHeight = lineHeight, color = Color(0xFFE8EBEF))
 }
 
 @Composable
@@ -535,6 +661,31 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
 
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
+    }
+
+    // 绑定物理表冠总线：旋转即时缩放 + 原厂触感震动反馈
+    DisposableEffect(url, context, view) {
+        val unregister = com.tiebalite.watch.haptics.RotaryBus.register { delta ->
+            if (abs(delta) > 0.001f) {
+                val oldScale = scale
+                val newScale = CrownScrollHelper.calculateRotaryZoom(scale, delta)
+                if (newScale != oldScale) {
+                    scale = newScale
+                    if (newScale <= 1f) {
+                        offsetX = 0f
+                        offsetY = 0f
+                    }
+                    RotaryHapticManager.performScrollTick(context, view)
+                    if ((newScale == 1f && oldScale > 1f) || (newScale == 4f && oldScale < 4f)) {
+                        RotaryHapticManager.performBoundaryFeedback(context, view)
+                    }
+                }
+                true
+            } else false
+        }
+        onDispose {
+            unregister()
+        }
     }
 
     Box(
@@ -564,6 +715,11 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
             }
             .pointerInput(url) {
                 detectTapGestures(
+                    onTap = {
+                        if (scale <= 1.05f) {
+                            onBack()
+                        }
+                    },
                     onDoubleTap = {
                         if (scale > 1.1f) {
                             scale = 1f
@@ -611,6 +767,21 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                 translationY = offsetY
             }
         )
+
+        // 左上角悬浮退出按钮
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(top = 22.dp, start = 22.dp)
+                .size(32.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xD912141A))
+                .border(0.8.dp, Color(0xFF282D3B), RoundedCornerShape(16.dp))
+                .clickable(onClick = onBack),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("←", fontSize = 15.sp, color = Color(0xFFE8EBEF), fontWeight = FontWeight.Bold)
+        }
 
         // 缩放状态浮动胶囊（仅在已放大时显示，点击可直接复位 1.0x）
         if (scale > 1.05f) {

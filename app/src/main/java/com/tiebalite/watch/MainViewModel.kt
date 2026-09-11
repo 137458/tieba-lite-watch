@@ -212,7 +212,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun threadState(tid: Long): StateFlow<LoadState<ThreadPage>> = threadLoads.state(tid)
     fun floorState(tid: Long, pid: Long): StateFlow<LoadState<FloorPage>> = floorLoads.state(tid to pid)
 
-    fun loadHome(refresh: Boolean = false): Job {
+    fun loadHome(refresh: Boolean = false, append: Boolean = false): Job {
+        if (append) {
+            homePage++
+            return homeLoads.loadAppend(
+                Unit,
+                merge = { old, new ->
+                    val existingIds = old.map { it.id }.toSet()
+                    old + new.filter { it.id !in existingIds }
+                }
+            ) {
+                client.personalized(homePage)
+            }
+        }
         if (refresh) {
             homePage++
             if (homePage > 10) homePage = 1

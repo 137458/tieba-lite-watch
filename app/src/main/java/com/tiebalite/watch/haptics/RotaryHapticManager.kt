@@ -113,7 +113,7 @@ object RotaryHapticManager {
     }
 
     /**
-     * 触发表冠旋转一格时的微振反馈
+     * 触发表冠旋转一格时的微振反馈（优先原厂 302 齿轮微振）
      */
     fun performScrollTick(context: Context?, view: View? = null) {
         val now = SystemClock.uptimeMillis()
@@ -122,87 +122,89 @@ object RotaryHapticManager {
         }
         lastVibrateTime = now
 
-        // 1. View 级触觉反馈（ColorOS Watch 原生支持）
-        view?.let { v ->
+        val ctx = context ?: view?.context?.applicationContext
+
+        // 1. 优先调用 OPPO 官方 Linearmotor 302 专有硬件微振波形
+        if (ctx != null) {
             try {
-                val flags = HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING or
-                        HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
-                if (v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK, flags)) {
+                if (!oplusLinearMotorInitialized) {
+                    initOplusLinearmotor(ctx)
+                }
+                if (oplusLinearMotorService != null && oplusVibrateMethod != null && oplusPrebuiltTickEffect != null) {
+                    oplusVibrateMethod!!.invoke(oplusLinearMotorService, oplusPrebuiltTickEffect)
+                    return
+                }
+            } catch (_: Throwable) {}
+
+            // 2. 通用 Android 马达极短瞬态脉冲保底（10ms 瞬态杜绝拖尾）
+            try {
+                val vibrator = getVibratorFast(ctx)
+                if (vibrator != null && vibrator.hasVibrator()) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        vibrator.vibrate(
+                            VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK),
+                            touchAudioAttributes
+                        )
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        vibrator.vibrate(
+                            VibrationEffect.createOneShot(10, 180),
+                            touchAudioAttributes
+                        )
+                    }
                     return
                 }
             } catch (_: Throwable) {}
         }
 
-        if (context == null) return
-
-        // 2. OPPO 私有 Linearmotor 原厂 302 瞬态齿轮波形
-        try {
-            if (!oplusLinearMotorInitialized) {
-                initOplusLinearmotor(context)
-            }
-            if (oplusLinearMotorService != null && oplusVibrateMethod != null && oplusPrebuiltTickEffect != null) {
-                oplusVibrateMethod!!.invoke(oplusLinearMotorService, oplusPrebuiltTickEffect)
-                return
-            }
-        } catch (_: Throwable) {}
-
-        // 3. 通用 Android 马达极短瞬态脉冲保底（8ms 瞬态杜绝拖尾）
-        try {
-            val vibrator = getVibratorFast(context)
-            if (vibrator != null && vibrator.hasVibrator()) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    vibrator.vibrate(
-                        VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK),
-                        touchAudioAttributes
-                    )
-                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vibrator.vibrate(
-                        VibrationEffect.createOneShot(8, 120),
-                        touchAudioAttributes
-                    )
-                }
-            }
-        } catch (_: Throwable) {}
+        // 3. View 级触觉反馈补充
+        view?.let { v ->
+            try {
+                val flags = HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING or
+                        HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK, flags)
+            } catch (_: Throwable) {}
+        }
     }
 
     /**
      * 触底/触顶边界振感
      */
     fun performBoundaryFeedback(context: Context?, view: View? = null) {
-        view?.let { v ->
+        val ctx = context ?: view?.context?.applicationContext
+        if (ctx != null) {
             try {
-                val flags = HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING or
-                        HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
-                if (v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, flags)) {
+                if (!oplusLinearMotorInitialized) {
+                    initOplusLinearmotor(ctx)
+                }
+                if (oplusLinearMotorService != null && oplusVibrateMethod != null && oplusPrebuiltBoundaryEffect != null) {
+                    oplusVibrateMethod!!.invoke(oplusLinearMotorService, oplusPrebuiltBoundaryEffect)
+                    return
+                }
+            } catch (_: Throwable) {}
+
+            try {
+                val vibrator = getVibratorFast(ctx)
+                if (vibrator != null && vibrator.hasVibrator()) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        vibrator.vibrate(
+                            VibrationEffect.createOneShot(24, 255),
+                            touchAudioAttributes
+                        )
+                    } else {
+                        @Suppress("DEPRECATION")
+                        vibrator.vibrate(24)
+                    }
                     return
                 }
             } catch (_: Throwable) {}
         }
 
-        if (context == null) return
-        try {
-            if (!oplusLinearMotorInitialized) {
-                initOplusLinearmotor(context)
-            }
-            if (oplusLinearMotorService != null && oplusVibrateMethod != null && oplusPrebuiltBoundaryEffect != null) {
-                oplusVibrateMethod!!.invoke(oplusLinearMotorService, oplusPrebuiltBoundaryEffect)
-                return
-            }
-        } catch (_: Throwable) {}
-
-        try {
-            val vibrator = getVibratorFast(context)
-            if (vibrator != null && vibrator.hasVibrator()) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vibrator.vibrate(
-                        VibrationEffect.createOneShot(24, 255),
-                        touchAudioAttributes
-                    )
-                } else {
-                    @Suppress("DEPRECATION")
-                    vibrator.vibrate(24)
-                }
-            }
-        } catch (_: Throwable) {}
+        view?.let { v ->
+            try {
+                val flags = HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING or
+                        HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
+                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, flags)
+            } catch (_: Throwable) {}
+        }
     }
 }

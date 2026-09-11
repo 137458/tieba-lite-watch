@@ -52,6 +52,16 @@ fun RotaryScalingLazyColumn(
         focusRequester.requestFocus()
     }
 
+    DisposableEffect(state, context, view) {
+        val unregister = com.tiebalite.watch.haptics.RotaryBus.register { delta ->
+            CrownScrollHelper.dispatchScroll(delta, state, context, view)
+            true
+        }
+        onDispose {
+            unregister()
+        }
+    }
+
     BoxWithConstraints(modifier.fillMaxSize().background(Color.Black)) {
         val safeInset = maxWidth * 0.105f
         ScalingLazyColumn(
@@ -115,20 +125,47 @@ fun PageTitle(title: String, subtitle: String? = null) {
 }
 
 @Composable
-fun ActionChip(label: String, onClick: () -> Unit, secondary: String? = null) {
-    Chip(
-        onClick = onClick,
-        label = { Text(label, maxLines = 2, fontSize = 13.sp, fontWeight = FontWeight.Medium) },
-        secondaryLabel = secondary?.let { { Text(it, fontSize = 11.sp, color = Color(0xFF9098A6)) } },
-        colors = ChipDefaults.chipColors(
-            backgroundColor = Color(0xFF171920),
-            contentColor = Color(0xFFE2E6EE)
-        ),
-        modifier = Modifier
+fun ActionChip(
+    label: String,
+    onClick: () -> Unit,
+    secondary: String? = null,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF171920))
             .border(0.8.dp, Color(0xFF282C37), RoundedCornerShape(16.dp))
-    )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color(0xFFE2E6EE),
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (secondary != null) {
+                Text(
+                    text = secondary,
+                    fontSize = 11.sp,
+                    color = Color(0xFF9098A6),
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -190,16 +227,21 @@ fun LoadMoreChip(hasMore: Boolean, refreshing: Boolean, onLoadMore: () -> Unit) 
 }
 
 @Composable
-fun BackToTopChip(onClick: () -> Unit) {
-    CompactChip(
-        onClick = onClick,
-        label = { Text("↑ 回到顶部", fontSize = 11.sp, fontWeight = FontWeight.Medium) },
-        colors = ChipDefaults.chipColors(
-            backgroundColor = Color(0xFF1E222D),
-            contentColor = Color(0xFF8EBFFF)
-        ),
-        modifier = Modifier.clip(RoundedCornerShape(12.dp))
-    )
+fun BackToTopChip(
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF1E222D))
+            .border(0.8.dp, Color(0xFF2C3444), RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text("↑ 回到顶部", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = Color(0xFF8EBFFF))
+    }
 }
 
 @Composable

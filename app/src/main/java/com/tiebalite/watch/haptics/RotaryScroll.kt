@@ -121,3 +121,30 @@ object CrownScrollHelper {
 fun MotionEvent.isCrownScrollEvent(): Boolean = CrownScrollHelper.isCrownScrollEvent(this)
 fun MotionEvent.getCrownScrollDelta(): Float = CrownScrollHelper.extractCrownDelta(this)
 
+/**
+ * 全局物理表冠事件总线
+ * 彻底解决 Wear OS Compose 中 Focus 丢失导致 onRotaryScrollEvent 失效的顽疾。
+ * Activity 层捕获 GenericMotionEvent 后直通当前活跃屏幕，确保旋转与震动 100% 稳定触发。
+ */
+object RotaryBus {
+    private val consumers = java.util.Collections.synchronizedList(mutableListOf<(delta: Float) -> Boolean>())
+
+    fun register(consumer: (delta: Float) -> Boolean): () -> Unit {
+        consumers.add(consumer)
+        return {
+            consumers.remove(consumer)
+        }
+    }
+
+    fun setConsumer(consumer: ((delta: Float) -> Boolean)?): () -> Unit {
+        if (consumer == null) return {}
+        return register(consumer)
+    }
+
+    fun dispatch(delta: Float): Boolean {
+        val current = synchronized(consumers) { consumers.lastOrNull() } ?: return false
+        return current.invoke(delta)
+    }
+}
+
+
