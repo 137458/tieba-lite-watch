@@ -2,3 +2,6 @@
 -keep class android.os.linearmotorvibrator.** { *; }
 -keepattributes Signature
 -keepattributes *Annotation*
+-keep class com.tiebalite.watch.model.** { *; }
+-keep interface com.tiebalite.watch.network.RetrofitTiebaApi { *; }
+-keep class com.tiebalite.watch.proto.** { *; }
