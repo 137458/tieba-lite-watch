@@ -963,7 +963,7 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
     val focusRequester = remember { FocusRequester() }
     val density = androidx.compose.ui.platform.LocalDensity.current.density
     val rotaryPixelAccumulator = remember(context, view, density) {
-        RotaryAccumulator(28f * density) { RotaryHapticManager.performScrollTick(context, view) }
+        RotaryAccumulator(RotaryAccumulator.DEFAULT_THRESHOLD * density) { RotaryHapticManager.performScrollTick(context, view) }
     }
     val rotaryDetentAccumulator = remember(context, view) {
         RotaryAccumulator(0.8f) { RotaryHapticManager.performScrollTick(context, view) }

@@ -6,7 +6,7 @@
 
 - 纯圆屏专属排版：基于 466x466 AMOLED 屏幕优化，全链路纯黑背景（#000000），消除黑边并最大化降低能耗。
 - 表冠物理旋转与原厂振感：
-  - 接入 OPPO 原厂 Linearmotor 302 瞬态齿轮波形，引入 Rotary Accumulator 物理步进防抖（28dp 门限）与 LifecycleResumeEffect 焦点自愈。
+  - 接入 OPPO 原厂 Linearmotor 302 瞬态齿轮波形，引入 Rotary Accumulator 物理步进防抖（14dp 门限）与 LifecycleResumeEffect 焦点自愈。
   - 支持列表平滑滚动与全屏看图表冠顺逆时针线性缩放（1.0x - 4.0x）。
 - 手势冲突隔离与全屏看图：
   - 完备的手势优先级状态机：放大平移时完全消费手势，仅 1.0x 原倍左侧边缘右拖移交返回。

@@ -6,18 +6,18 @@ import kotlin.math.abs
  * 表冠步进位移累加器与触感防抖器 (Rotary Step Accumulator)
  *
  * 针对 Wear OS / ColorOS Watch 物理旋转表冠：
- * 1. 设定物理步进门限（推荐 24dp~32dp，默认 28dp 像素阈值）。
+ * 1. 设定物理步进门限（推荐 12dp~20dp，默认 14dp 像素阈值）。
  * 2. 累计旋转位移达到阈值时才派发一次微振（单格对齐 1 振）并立即清零计数器。
- * 3. 彻底消除高速旋拨或快速飞滑时马达高频连震、粘滞杂音与电机啸叫。
+ * 3. 兼顾单格轻拨的即时触感响应，并消除高速旋拨或快速飞滑时马达高频连震、粘滞杂音与电机啸叫。
  */
 class RotaryAccumulator(
     var threshold: Float = DEFAULT_THRESHOLD,
     private val onTick: () -> Unit = {}
 ) {
     companion object {
-        const val DEFAULT_THRESHOLD = 28f
-        const val MIN_RECOMMENDED_THRESHOLD = 24f
-        const val MAX_RECOMMENDED_THRESHOLD = 32f
+        const val DEFAULT_THRESHOLD = 14f
+        const val MIN_RECOMMENDED_THRESHOLD = 12f
+        const val MAX_RECOMMENDED_THRESHOLD = 20f
     }
 
     private var accumulated = 0f

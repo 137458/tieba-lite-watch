@@ -76,6 +76,17 @@ class CrownPureHelpersTest {
     }
 
     @Test
+    fun rotaryAccumulatorDefaultThresholdIsFourteen() {
+        assertEquals(14f, RotaryAccumulator.DEFAULT_THRESHOLD, 0f)
+        var tickCount = 0
+        val accumulator = RotaryAccumulator { tickCount++ }
+        assertEquals(14f, accumulator.threshold, 0f)
+        assertFalse(accumulator.onDelta(10f))
+        assertTrue(accumulator.onDelta(5f))
+        assertEquals(1, tickCount)
+    }
+
+    @Test
     fun rotaryAccumulatorTriggersOnceAndClearsAtThreshold() {
         var tickCount = 0
         val accumulator = RotaryAccumulator(threshold = 28f) {
