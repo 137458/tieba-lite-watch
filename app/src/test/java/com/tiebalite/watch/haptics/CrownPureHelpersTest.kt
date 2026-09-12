@@ -127,5 +127,28 @@ class CrownPureHelpersTest {
         assertEquals(1, tickCount)
         assertEquals(0f, accumulator.currentAccumulated, 0.001f)
     }
+
+    @Test
+    fun dispatchScrollDispatchesPositiveDeltaToScrollableState() {
+        var receivedDelta = 0f
+        val mockState = object : androidx.compose.foundation.gestures.ScrollableState {
+            override val isScrollInProgress: Boolean = false
+            override fun dispatchRawDelta(delta: Float): Float {
+                receivedDelta = delta
+                return delta
+            }
+            override suspend fun scroll(
+                scrollPriority: androidx.compose.foundation.MutatePriority,
+                block: suspend androidx.compose.foundation.gestures.ScrollScope.() -> Unit
+            ) {}
+        }
+        // 顺时针旋转一格（rawOrPixelDelta = 1.0f），折算为 40px 正向滚动
+        CrownScrollHelper.dispatchScroll(1.0f, mockState, null, null)
+        assertEquals(40f, receivedDelta, 0.001f)
+
+        // 逆时针旋转一格（rawOrPixelDelta = -1.0f），折算为 -40px 负向滚动
+        CrownScrollHelper.dispatchScroll(-1.0f, mockState, null, null)
+        assertEquals(-40f, receivedDelta, 0.001f)
+    }
 }
 

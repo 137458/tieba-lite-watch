@@ -117,7 +117,7 @@ object RotaryHapticManager {
      */
     @Suppress("DEPRECATION")
     fun performScrollTick(context: Context?, view: View? = null) {
-        val now = SystemClock.uptimeMillis()
+        val now = try { SystemClock.uptimeMillis() } catch (_: Throwable) { System.currentTimeMillis() }
         if (now - lastVibrateTime < MIN_TICK_INTERVAL_MS) {
             return
         }

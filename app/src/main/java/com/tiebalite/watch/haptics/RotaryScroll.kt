@@ -93,8 +93,8 @@ object CrownScrollHelper {
             rawOrPixelDelta
         }
 
-        // 顺时针旋转向下滚动（scrollPixels > 0）：Compose 需传负向偏移 -scrollPixels 驱动内容上移翻页
-        scrollState.dispatchRawDelta(-scrollPixels)
+        // 顺时针旋转向下滚动：使用正向 dispatchRawDelta(scrollPixels)（完全对齐 E:\project\watch 官方实现）
+        scrollState.dispatchRawDelta(scrollPixels)
 
         // 对齐门限位移累加器，位移达到阈值即触发 1 次微振并清零，杜绝过密连续震颤
         ensureAccumulatorDensity(context ?: view?.context)
@@ -268,8 +268,8 @@ class InertialCrownScroller(
         val dt = if (lastEventTime > 0L) (now - lastEventTime).coerceIn(4L, 250L) else 80L
         lastEventTime = now
 
-        // 顺时针旋转向下滚动：Compose 状态需传负向偏移 -scrollPixels
-        val consumed = scrollState.dispatchRawDelta(-scrollPixels)
+        // 顺时针旋转向下滚动：使用正向 dispatchRawDelta(scrollPixels)（对齐 E:\project\watch 原厂实现）
+        val consumed = scrollState.dispatchRawDelta(scrollPixels)
 
         // 方向敏感的触顶/触底阻尼检测：单次触碰边界仅震动一次，同向持续滑动闭锁静默，反向滑动解除闭锁
         val unconsumed = abs(scrollPixels) - abs(consumed)
@@ -293,16 +293,21 @@ class InertialCrownScroller(
         // 单格微振响应：对齐位移累加器，达到门限触发一次并清零
         rotaryAccumulator.onDelta(scrollPixels)
 
-        // 角速度计算 (px/s) 与同向动量累加
-        val instantVelocity = (scrollPixels / (dt / 1000f)).coerceIn(-5000f, 5000f)
-        velocity = if (dt <= 180L && ((velocity > 0 && instantVelocity > 0) || (velocity < 0 && instantVelocity < 0))) {
-            velocity * 0.45f + instantVelocity * 0.55f
+        // 角速度计算 (px/s) 与动量平滑承接：保留旋转峰值动量，防止松手瞬间的末尾减速脉冲直接清零速度
+        val instantVelocity = (scrollPixels / (dt / 1000f)).coerceIn(-6000f, 6000f)
+        velocity = if (dt <= 220L && ((velocity > 0 && instantVelocity > 0) || (velocity < 0 && instantVelocity < 0))) {
+            val decayedPrev = velocity * Math.pow(0.96, (dt / 16.6)).toFloat()
+            if (abs(decayedPrev) > abs(instantVelocity)) {
+                decayedPrev * 0.75f + instantVelocity * 0.25f
+            } else {
+                decayedPrev * 0.35f + instantVelocity * 0.65f
+            }
         } else {
             instantVelocity
         }
 
-        // 达到 200px/s 即可启动自然平滑惯性滑行，实现与手指滑动一致的丝滑减速效果
-        if (abs(velocity) >= 200f) {
+        // 适度下调起飞门槛至 120px/s，自然轻快旋拨即可顺畅触发惯性滑动
+        if (abs(velocity) >= 120f) {
             startFling()
         }
     }
@@ -314,34 +319,40 @@ class InertialCrownScroller(
             try {
                 var currentV = velocity
                 var lastFrameNanos = 0L
-                while (abs(currentV) > 25f && coroutineContext.isActive) {
+                var zeroConsumeStreak = 0
+                while (abs(currentV) > 30f && coroutineContext.isActive) {
                     androidx.compose.runtime.withFrameNanos { frameTimeNanos ->
                         if (lastFrameNanos > 0L) {
                             val dtSec = ((frameTimeNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                             val frameDelta = currentV * dtSec
-                            val consumed = scrollState.dispatchRawDelta(-frameDelta)
+                            val consumed = scrollState.dispatchRawDelta(frameDelta)
 
-                            // 触达边界终止惯性飞滑并执行单次方向闭锁边界反馈
-                            if (abs(frameDelta) > 1f && abs(consumed) < abs(frameDelta) * 0.2f) {
-                                currentV = 0f
-                                if (frameDelta > 0f) {
-                                    if (!boundaryLatchedBottom) {
-                                        boundaryLatchedBottom = true
-                                        RotaryHapticManager.performBoundaryFeedback(context, view)
-                                    }
-                                } else {
-                                    if (!boundaryLatchedTop) {
-                                        boundaryLatchedTop = true
-                                        RotaryHapticManager.performBoundaryFeedback(context, view)
+                            // 连续 2 帧以上无法消费且帧位移显著时，才认定触达硬边界终止飞滑，避免布局首帧偶发未测量误判
+                            val isBlocked = abs(frameDelta) > 1.5f && abs(consumed) < abs(frameDelta) * 0.15f
+                            if (isBlocked) {
+                                zeroConsumeStreak++
+                                if (zeroConsumeStreak >= 2) {
+                                    currentV = 0f
+                                    if (frameDelta > 0f) {
+                                        if (!boundaryLatchedBottom) {
+                                            boundaryLatchedBottom = true
+                                            RotaryHapticManager.performBoundaryFeedback(context, view)
+                                        }
+                                    } else {
+                                        if (!boundaryLatchedTop) {
+                                            boundaryLatchedTop = true
+                                            RotaryHapticManager.performBoundaryFeedback(context, view)
+                                        }
                                     }
                                 }
                             } else {
+                                zeroConsumeStreak = 0
                                 if (abs(consumed) > 1f) {
                                     if (frameDelta > 0f) boundaryLatchedTop = false
                                     else boundaryLatchedBottom = false
                                 }
-                                // 对齐系统原生平滑指数阻尼衰减（0.955/frame），滑行手感丝滑连贯
-                                val frictionFactor = Math.pow(0.955, (dtSec * 60.0)).toFloat()
+                                // 对齐穿戴端物理平滑阻尼（0.980/frame @ 60Hz），滑行丝滑连贯
+                                val frictionFactor = Math.pow(0.980, (dtSec * 60.0)).toFloat()
                                 currentV *= frictionFactor
                             }
                         }

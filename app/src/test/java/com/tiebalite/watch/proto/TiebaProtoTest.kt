@@ -70,4 +70,20 @@ class TiebaProtoTest {
             TiebaProto.toOriginalImageUrl("https://tb2.bdstatic.com/tb/static-common/img/avatar.png")
         )
     }
+
+    @Test fun `decodeMedia ensures both thumbnail and url point to imgsrc node`() {
+        val mediaBytes = ProtoWriter().apply {
+            int(1, 0) // type = IMAGE
+            string(2, "http://tiebapic.baidu.com/forum/w%3D580/sign=abc/test_thumb.jpg")
+            string(3, "http://tiebapic.baidu.com/forum/w%3D1000/sign=def/test_big.jpg")
+            string(15, "http://tiebapic.baidu.com/forum/pic/item/test_orig.jpg")
+            int(10, 300)
+            int(11, 200)
+        }.bytes()
+        val media = TiebaProto.decodeMedia(ProtoReader(mediaBytes))
+        assertEquals("https://imgsrc.baidu.com/forum/pic/item/test_orig.jpg", media.url)
+        assertEquals("https://imgsrc.baidu.com/forum/pic/item/test_thumb.jpg", media.thumbnail)
+        assertEquals(300, media.width)
+        assertEquals(200, media.height)
+    }
 }

@@ -17,7 +17,10 @@ class TiebaWatchApplication : Application(), ImageLoaderFactory {
             .readTimeout(20, TimeUnit.SECONDS)
             .addInterceptor { chain ->
                 val original = chain.request()
+                val originalUrl = original.url.toString()
+                val safeUrl = com.tiebalite.watch.proto.TiebaProto.toOriginalImageUrl(originalUrl)
                 val request = original.newBuilder()
+                    .url(safeUrl)
                     .header("Referer", "https://tieba.baidu.com/")
                     .header("User-Agent", "bdtb for Android 12.64.1.1")
                     .build()

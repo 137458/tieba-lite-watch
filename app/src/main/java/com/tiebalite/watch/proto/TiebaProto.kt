@@ -216,7 +216,7 @@ object TiebaProto {
         return text
     }
 
-    private fun decodeMedia(reader: ProtoReader): Media {
+    internal fun decodeMedia(reader: ProtoReader): Media {
         var type = MediaType.IMAGE; var small = ""; var big = ""; var source = ""; var original = ""; var width = 0; var height = 0
         while (!reader.isEnd()) {
             val tag = reader.tag()
@@ -227,9 +227,11 @@ object TiebaProto {
                 else -> reader.skip(tag.wireType)
             }
         }
+        val bestCandidate = original.ifBlank { big.ifBlank { source.ifBlank { small } } }
+        val thumbCandidate = small.ifBlank { bestCandidate }
         return Media(
-            toOriginalImageUrl(original.ifBlank { big.ifBlank { source.ifBlank { small } } }),
-            normalizeMediaUrl(small),
+            toOriginalImageUrl(bestCandidate),
+            toOriginalImageUrl(thumbCandidate),
             width,
             height,
             type
@@ -300,7 +302,7 @@ object TiebaProto {
         return when (type) {
             3L, 20L -> {
                 val candidate = original.ifBlank { big.ifBlank { small } }
-                Content("", Media(toOriginalImageUrl(candidate), normalizeMediaUrl(small.ifBlank { candidate }), width, height), "")
+                Content("", Media(toOriginalImageUrl(candidate), toOriginalImageUrl(small.ifBlank { candidate }), width, height), "")
             }
             5L -> Content("暂不支持手表播放", null, normalizeMediaUrl(cover))
             2L, 11L -> Content(if (text.isBlank()) "" else "[表情]", null, "")
