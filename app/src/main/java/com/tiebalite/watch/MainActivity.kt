@@ -33,6 +33,8 @@ import com.tiebalite.watch.ui.ImageViewerScreen
 import com.tiebalite.watch.ui.SettingsScreen
 import com.tiebalite.watch.ui.ThreadScreen
 
+import com.tiebalite.watch.ui.TiebaColors
+
 sealed class AppScreen {
     object Home : AppScreen()
     object Forums : AppScreen()
@@ -54,7 +56,7 @@ class MainActivity : ComponentActivity() {
             RotaryHapticManager.initOplusLinearmotor(applicationContext)
         }
         setContent {
-            MaterialTheme(colors = watchColors) {
+            MaterialTheme(colors = TiebaColors.wearColors) {
                 val backStack = remember { mutableStateListOf<AppScreen>(AppScreen.Home) }
                 val currentScreen = backStack.lastOrNull() ?: AppScreen.Home
 
@@ -162,8 +164,3 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val watchColors = Colors(
-    primary = Color(0xFF68A9FF), primaryVariant = Color(0xFF2D7DE0), secondary = Color(0xFF5CE1B9),
-    background = Color.Black, surface = Color(0xFF111318), error = Color(0xFFFF6B6B),
-    onPrimary = Color.Black, onSecondary = Color.Black, onBackground = Color.White, onSurface = Color.White, onError = Color.Black,
-)
