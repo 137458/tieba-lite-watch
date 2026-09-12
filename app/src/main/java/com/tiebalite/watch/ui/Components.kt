@@ -132,6 +132,31 @@ fun RotaryScalingLazyColumn(
             autoCentering = null,
             content = content,
         )
+
+        // 顶部与底部 Vignette 边缘消隐渐变蒙层：在圆屏上下边缘平滑淡入纯黑 AMOLED 物理表圈，杜绝硬生生裁切
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(28.dp)
+                .align(Alignment.TopCenter)
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(TiebaColors.Background, Color.Transparent)
+                    )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .align(Alignment.BottomCenter)
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(Color.Transparent, TiebaColors.Background)
+                    )
+                )
+        )
+
         if (showTimeText) {
             TimeText(modifier = Modifier.align(Alignment.TopCenter))
         }
@@ -186,11 +211,12 @@ fun ActionChip(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(TiebaShapes.SubCard)
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(TiebaShapes.Pill)
             .background(TiebaColors.SurfaceCardGradient)
-            .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.SubCard)
+            .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.Pill)
             .wearBounceClick(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -390,27 +416,28 @@ fun LoadMoreChip(hasMore: Boolean, refreshing: Boolean, onLoadMore: () -> Unit) 
     } else if (hasMore) {
         Box(
             modifier = Modifier
-                .fillMaxWidth(0.92f)
+                .fillMaxWidth(0.88f)
+                .defaultMinSize(minHeight = 48.dp)
                 .clip(TiebaShapes.Pill)
                 .background(TiebaColors.SurfaceCardGradient)
                 .border(0.8.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Pill)
                 .wearBounceClick(onClick = onLoadMore)
-                .padding(horizontal = 14.dp, vertical = 9.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text("↓", fontSize = 12.sp, color = TiebaColors.Primary, fontWeight = FontWeight.Bold)
-                Text("加载下一页", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = TiebaColors.TextPrimary)
+                Text("↓", fontSize = 13.sp, color = TiebaColors.Primary, fontWeight = FontWeight.Bold)
+                Text("加载下一页", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = TiebaColors.TextPrimary)
             }
         }
     } else {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 4.dp),
+                .padding(vertical = 6.dp),
             contentAlignment = Alignment.Center
         ) {
             Text("— 已经到底了 —", fontSize = 11.sp, color = TiebaColors.TextCaption)
@@ -425,14 +452,15 @@ fun BackToTopChip(
 ) {
     Box(
         modifier = modifier
+            .defaultMinSize(minHeight = 40.dp)
             .clip(TiebaShapes.Pill)
             .background(TiebaColors.SurfaceCardElevated)
             .border(0.8.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Pill)
             .wearBounceClick(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 7.dp),
+            .padding(horizontal = 18.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text("↑ 回到顶部", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = TiebaColors.Primary)
+        Text("↑ 回到顶部", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = TiebaColors.Primary)
     }
 }
 

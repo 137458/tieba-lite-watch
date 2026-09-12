@@ -82,69 +82,34 @@ fun HomeScreen(
 
     RotaryScalingLazyColumn(state = listState) {
         item("title") { PageTitle("贴吧轻腕", "腕上阅读 · 为你推荐") }
-        item("navigation") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+        item("navigation_forums") {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clip(TiebaShapes.Pill)
+                    .background(TiebaColors.SurfaceCardGradient)
+                    .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.Pill)
+                    .wearBounceClick(onClick = onForums)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center
             ) {
-                // 关注吧快捷胶囊（拟态表镜微光描边 + 硬件加速弹性按压）
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(38.dp)
-                        .clip(TiebaShapes.SubCard)
-                        .background(TiebaColors.SurfaceCardGradient)
-                        .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.SubCard)
-                        .wearBounceClick(onClick = onForums),
-                    contentAlignment = Alignment.Center
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(TiebaShapes.Pill)
-                                .background(TiebaColors.Primary)
-                        )
-                        Text(
-                            text = "关注吧",
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TiebaColors.TextPrimary
-                        )
-                    }
-                }
-
-                // 设置快捷胶囊（带账号状态指示点）
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(38.dp)
-                        .clip(TiebaShapes.SubCard)
-                        .background(TiebaColors.SurfaceCardGradient)
-                        .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.SubCard)
-                        .wearBounceClick(onClick = onSettings),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(TiebaShapes.Pill)
-                                .background(if (isLoggedIn) TiebaColors.AccentMint else TiebaColors.AccentAmber)
-                        )
-                        Text(
-                            text = "设置",
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TiebaColors.TextPrimary
-                        )
-                    }
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(TiebaShapes.Pill)
+                            .background(TiebaColors.Primary)
+                    )
+                    Text(
+                        text = "★ 关注的贴吧",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TiebaColors.TextPrimary
+                    )
                 }
             }
         }
@@ -182,6 +147,13 @@ fun HomeScreen(
             loadStatus(state) { vm.loadHome(refresh = true) }
             if (state is LoadState.Ready && threads.isEmpty()) {
                 item("empty") { ReadingNote("暂无推荐内容") }
+                item("settings") {
+                    ActionChip(
+                        label = "⚙ 设置与配网",
+                        secondary = if (isLoggedIn) "账号已连接" else "待导入凭证",
+                        onClick = onSettings
+                    )
+                }
             }
             items(threads, key = { "thread:${it.id}" }) { ThreadCard(it, { onThread(it.id) }, onImage) }
             if (state is LoadState.Ready && threads.isNotEmpty()) {
@@ -193,6 +165,13 @@ fun HomeScreen(
                     )
                 }
                 item("refresh") { ActionChip("换一批推荐", { vm.loadHome(refresh = true) }) }
+                item("settings") {
+                    ActionChip(
+                        label = "⚙ 设置与配网",
+                        secondary = if (isLoggedIn) "账号已连接" else "待导入凭证",
+                        onClick = onSettings
+                    )
+                }
                 item("backToTop") { BackToTopChip { scope.launch { listState.animateScrollToItem(0) } } }
             }
         }
@@ -204,11 +183,12 @@ private fun ForumItemCard(forum: Forum, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
             .clip(TiebaShapes.SubCard)
             .background(TiebaColors.SurfaceCardGradient)
             .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.SubCard)
             .wearBounceClick(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -333,33 +313,35 @@ fun SettingsScreen(vm: MainViewModel) {
                     color = TiebaColors.TextSecondary
                 )
                 if (isLoggedIn) {
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .height(34.dp)
-                                .clip(TiebaShapes.Button)
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 44.dp)
+                                .clip(TiebaShapes.Pill)
                                 .background(TiebaColors.PrimaryContainer)
-                                .border(0.8.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Button)
-                                .wearBounceClick { vm.verifyLogin() },
+                                .border(0.8.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Pill)
+                                .wearBounceClick { vm.verifyLogin() }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("验证登录", fontSize = 11.5.sp, color = TiebaColors.Primary, fontWeight = FontWeight.Medium)
+                            Text("验证登录状态", fontSize = 12.5.sp, color = TiebaColors.Primary, fontWeight = FontWeight.SemiBold)
                         }
                         Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .height(34.dp)
-                                .clip(TiebaShapes.Button)
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 44.dp)
+                                .clip(TiebaShapes.Pill)
                                 .background(TiebaColors.AccentRoseContainer)
-                                .border(0.8.dp, TiebaColors.RoseRimLightBorder, TiebaShapes.Button)
-                                .wearBounceClick { vm.clearCredentials() },
+                                .border(0.8.dp, TiebaColors.RoseRimLightBorder, TiebaShapes.Pill)
+                                .wearBounceClick { vm.clearCredentials() }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("退出登录", fontSize = 11.5.sp, color = TiebaColors.AccentRose, fontWeight = FontWeight.Medium)
+                            Text("退出当前账号", fontSize = 12.5.sp, color = TiebaColors.AccentRose, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -387,13 +369,13 @@ fun SettingsScreen(vm: MainViewModel) {
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(34.dp)
-                                .clip(TiebaShapes.Button)
+                                .height(40.dp)
+                                .clip(TiebaShapes.Pill)
                                 .background(if (selected) TiebaColors.PrimaryContainer else TiebaColors.SurfaceCardSecondary)
                                 .border(
                                     0.8.dp,
                                     if (selected) TiebaColors.PrimaryRimLightBorder else TiebaColors.RimLightBorder,
-                                    TiebaShapes.Button
+                                    TiebaShapes.Pill
                                 )
                                 .wearBounceClick { vm.setFontSize(size) },
                             contentAlignment = Alignment.Center
@@ -431,13 +413,13 @@ fun SettingsScreen(vm: MainViewModel) {
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(34.dp)
-                                .clip(TiebaShapes.Button)
+                                .height(40.dp)
+                                .clip(TiebaShapes.Pill)
                                 .background(if (selected) TiebaColors.PrimaryContainer else TiebaColors.SurfaceCardSecondary)
                                 .border(
                                     0.8.dp,
                                     if (selected) TiebaColors.PrimaryRimLightBorder else TiebaColors.RimLightBorder,
-                                    TiebaShapes.Button
+                                    TiebaShapes.Pill
                                 )
                                 .wearBounceClick {
                                     vm.setCrownInverted(inverted)
@@ -864,16 +846,17 @@ private fun PostCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(TiebaShapes.Button)
+                        .defaultMinSize(minHeight = 44.dp)
+                        .clip(TiebaShapes.Pill)
                         .background(TiebaColors.SurfaceInteractive)
-                        .border(0.6.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Button)
+                        .border(0.6.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Pill)
                         .wearBounceClick { onFloor(post.id) }
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "查看 $replyCount 条楼中楼回复 →",
-                        fontSize = 11.5.sp,
+                        fontSize = 12.sp,
                         color = TiebaColors.Primary,
                         fontWeight = FontWeight.Medium
                     )
@@ -1138,22 +1121,7 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
             )
         }
 
-        // 左上角悬浮退出按钮（拟态表镜微光描边 + 硬件加速微弹性按压）
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(top = 22.dp, start = 22.dp)
-                .size(34.dp)
-                .clip(TiebaShapes.Pill)
-                .background(Color(0xD912151D))
-                .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.Pill)
-                .wearBounceClick(onClick = onBack),
-            contentAlignment = Alignment.Center
-        ) {
-            Text("←", fontSize = 15.sp, color = TiebaColors.TextPrimary, fontWeight = FontWeight.Bold)
-        }
-
-        // 缩放状态浮动胶囊（隔离 scale 读取与 String.format 重组开销）
+        // 底部居中安全浮动胶囊：根据当前缩放状态智能承接「复位 1.0x」或「返回」（位于圆屏几何安全区内）
         ZoomStatusPill(
             scaleProvider = { scale },
             onReset = {
@@ -1162,45 +1130,55 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                 offsetY = 0f
                 RotaryHapticManager.performBoundaryFeedback(context, view)
             },
+            onBack = onBack,
             modifier = Modifier.align(Alignment.BottomCenter)
         )
     }
 }
 
 /**
- * 缩放浮动状态指示胶囊
- * 隔离 scale 状态高频变化导致的父级 ImageViewerScreen 重组开销
+ * 缩放与安全退出浮动指示胶囊
+ * 位于底部中心几何安全区，隔离 scale 状态高频变化导致的父级重组开销
  */
 @Composable
 private fun ZoomStatusPill(
     scaleProvider: () -> Float,
     onReset: () -> Unit,
+    onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isZoomed by remember {
         derivedStateOf { scaleProvider() > 1.05f }
     }
-    if (isZoomed) {
-        val scaleText by remember {
-            derivedStateOf {
+    val scaleText by remember {
+        derivedStateOf {
+            if (isZoomed) {
                 String.format(java.util.Locale.US, "%.1fx · 点击复位", scaleProvider())
+            } else {
+                "← 返回"
             }
         }
-        Box(
-            modifier = modifier
-                .padding(bottom = 22.dp)
-                .clip(TiebaShapes.Pill)
-                .background(Color(0xD912151D))
-                .border(0.8.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Pill)
-                .wearBounceClick(onClick = onReset)
-                .padding(horizontal = 12.dp, vertical = 5.dp)
-        ) {
-            Text(
-                text = scaleText,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                color = TiebaColors.Primary
+    }
+    Box(
+        modifier = modifier
+            .padding(bottom = 22.dp)
+            .defaultMinSize(minHeight = 40.dp)
+            .clip(TiebaShapes.Pill)
+            .background(Color(0xD912151D))
+            .border(
+                0.8.dp,
+                if (isZoomed) TiebaColors.PrimaryRimLightBorder else TiebaColors.RimLightBorder,
+                TiebaShapes.Pill
             )
-        }
+            .wearBounceClick(onClick = if (isZoomed) onReset else onBack)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = scaleText,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (isZoomed) TiebaColors.Primary else TiebaColors.TextPrimary
+        )
     }
 }
