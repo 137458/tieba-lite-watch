@@ -1,14 +1,29 @@
 package com.tiebalite.watch.ui
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material.Colors
+import com.tiebalite.watch.haptics.RotaryHapticManager
 
 /**
  * 贴吧轻腕 (Tieba Watch) 穿戴端专属设计系统规范 (Design System Tokens)
- * 专为圆形 466x466 AMOLED 屏幕进行光学与能耗调优。
+ * 融合 Behance / Dribbble 前沿穿戴设计，针对圆形 466x466 AMOLED 屏幕与硬件加速性能进行调优。
  */
 object TiebaColors {
     // 纯黑底色：AMOLED 完全熄灭像素，消除黑边并极大节省电量
@@ -54,9 +69,29 @@ object TiebaColors {
     val TextMuted = Color(0xFF8A94A6)
     val TextCaption = Color(0xFF5B6577)
 
-    // 边界微光与描边
+    // 基础边界
     val BorderSubtle = Color(0xFF222736)
     val BorderHighlight = Color(0xFF2D354A)
+
+    // 静态预分配的拟态表镜微光描边（Rim Light），避免滑动列表时产生内存抖动与 GC
+    val RimLightBorder = Brush.verticalGradient(
+        listOf(Color(0x38FFFFFF), Color(0x0AFFFFFF))
+    )
+    val PrimaryRimLightBorder = Brush.verticalGradient(
+        listOf(Color(0x604DA1FF), Color(0x184DA1FF))
+    )
+    val OpCardGradient = Brush.verticalGradient(
+        listOf(Color(0xFF182338), Color(0xFF101420))
+    )
+    val OpRimLightBorder = Brush.verticalGradient(
+        listOf(Color(0x7068A9FF), Color(0x1A68A9FF))
+    )
+    val RoseRimLightBorder = Brush.verticalGradient(
+        listOf(Color(0x60F87171), Color(0x15F87171))
+    )
+    val MintRimLightBorder = Brush.verticalGradient(
+        listOf(Color(0x6038D39F), Color(0x1538D39F))
+    )
 
     val wearColors = Colors(
         primary = Primary,
@@ -80,10 +115,54 @@ object TiebaShapes {
     val SubCard = RoundedCornerShape(14.dp)
     // 12dp 按钮与交互单元
     val Button = RoundedCornerShape(12.dp)
-    // 50% 完全胶囊状
+    // 50% 完全胶囊状，契合圆屏底部收束
     val Pill = RoundedCornerShape(50)
     // 6dp 微型信息徽章
     val Badge = RoundedCornerShape(6.dp)
     // 4dp 紧凑标签
     val MicroBadge = RoundedCornerShape(4.dp)
+}
+
+/**
+ * 穿戴端专属高性能弹性按压动效扩展修饰符 (Wear Bounce Click)
+ * - 基于 graphicsLayer 硬件加速：直接修改 RenderNode 矩阵，零 measure/layout 开销
+ * - 禁用开销高昂的水波纹层，以 0.96x 柔和微缩放回弹提供即时视觉反馈
+ * - 指尖触碰即触发微米级瞬态齿轮振感反馈，打造实体机械般的触控确认感
+ */
+@Composable
+fun Modifier.wearBounceClick(
+    scaleDown: Float = 0.96f,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+): Modifier {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed && enabled) scaleDown else 1f,
+        animationSpec = spring(
+            stiffness = Spring.StiffnessMediumLow,
+            dampingRatio = Spring.DampingRatioLowBouncy
+        ),
+        label = "wearBounceScale"
+    )
+    val context = LocalContext.current
+    val view = LocalView.current
+
+    LaunchedEffect(isPressed) {
+        if (isPressed && enabled) {
+            RotaryHapticManager.performScrollTick(context, view)
+        }
+    }
+
+    return this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            enabled = enabled,
+            onClick = onClick
+        )
 }

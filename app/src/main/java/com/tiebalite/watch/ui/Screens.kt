@@ -85,15 +85,15 @@ fun HomeScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // 关注吧快捷胶囊
+                // 关注吧快捷胶囊（拟态表镜微光描边 + 硬件加速弹性按压）
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .height(38.dp)
                         .clip(TiebaShapes.SubCard)
                         .background(TiebaColors.SurfaceCardGradient)
-                        .border(0.8.dp, TiebaColors.BorderSubtle, TiebaShapes.SubCard)
-                        .clickable(onClick = onForums),
+                        .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.SubCard)
+                        .wearBounceClick(onClick = onForums),
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
@@ -122,8 +122,8 @@ fun HomeScreen(
                         .height(38.dp)
                         .clip(TiebaShapes.SubCard)
                         .background(TiebaColors.SurfaceCardGradient)
-                        .border(0.8.dp, TiebaColors.BorderSubtle, TiebaShapes.SubCard)
-                        .clickable(onClick = onSettings),
+                        .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.SubCard)
+                        .wearBounceClick(onClick = onSettings),
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
@@ -154,7 +154,7 @@ fun HomeScreen(
                         .fillMaxWidth()
                         .clip(TiebaShapes.Card)
                         .background(TiebaColors.SurfaceCardGradient)
-                        .border(0.8.dp, TiebaColors.BorderSubtle, TiebaShapes.Card)
+                        .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.Card)
                         .padding(14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -204,8 +204,8 @@ private fun ForumItemCard(forum: Forum, onClick: () -> Unit) {
             .fillMaxWidth()
             .clip(TiebaShapes.SubCard)
             .background(TiebaColors.SurfaceCardGradient)
-            .border(0.8.dp, TiebaColors.BorderSubtle, TiebaShapes.SubCard)
-            .clickable(onClick = onClick)
+            .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.SubCard)
+            .wearBounceClick(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -232,7 +232,7 @@ private fun ForumItemCard(forum: Forum, onClick: () -> Unit) {
                     modifier = Modifier
                         .clip(TiebaShapes.Badge)
                         .background(TiebaColors.PrimaryContainer)
-                        .border(0.6.dp, TiebaColors.PrimaryBorder, TiebaShapes.Badge)
+                        .border(0.6.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Badge)
                         .padding(horizontal = 5.dp, vertical = 1.5.dp)
                 ) {
                     Text(
@@ -246,6 +246,11 @@ private fun ForumItemCard(forum: Forum, onClick: () -> Unit) {
                     modifier = Modifier
                         .clip(TiebaShapes.Badge)
                         .background(if (forum.isSigned) TiebaColors.AccentMintContainer else TiebaColors.SurfaceHighlight)
+                        .border(
+                            0.6.dp,
+                            if (forum.isSigned) TiebaColors.MintRimLightBorder else TiebaColors.RimLightBorder,
+                            TiebaShapes.Badge
+                        )
                         .padding(horizontal = 5.dp, vertical = 1.5.dp)
                 ) {
                     Text(
@@ -298,7 +303,7 @@ fun SettingsScreen(vm: MainViewModel) {
                     .fillMaxWidth()
                     .clip(TiebaShapes.Card)
                     .background(TiebaColors.SurfaceCardGradient)
-                    .border(0.8.dp, TiebaColors.BorderSubtle, TiebaShapes.Card)
+                    .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.Card)
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -336,8 +341,8 @@ fun SettingsScreen(vm: MainViewModel) {
                                 .height(34.dp)
                                 .clip(TiebaShapes.Button)
                                 .background(TiebaColors.PrimaryContainer)
-                                .border(0.8.dp, TiebaColors.PrimaryBorder, TiebaShapes.Button)
-                                .clickable { vm.verifyLogin() },
+                                .border(0.8.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Button)
+                                .wearBounceClick { vm.verifyLogin() },
                             contentAlignment = Alignment.Center
                         ) {
                             Text("验证登录", fontSize = 11.5.sp, color = TiebaColors.Primary, fontWeight = FontWeight.Medium)
@@ -348,8 +353,8 @@ fun SettingsScreen(vm: MainViewModel) {
                                 .height(34.dp)
                                 .clip(TiebaShapes.Button)
                                 .background(TiebaColors.AccentRoseContainer)
-                                .border(0.8.dp, TiebaColors.AccentRoseBorder, TiebaShapes.Button)
-                                .clickable { vm.clearCredentials() },
+                                .border(0.8.dp, TiebaColors.RoseRimLightBorder, TiebaShapes.Button)
+                                .wearBounceClick { vm.clearCredentials() },
                             contentAlignment = Alignment.Center
                         ) {
                             Text("退出登录", fontSize = 11.5.sp, color = TiebaColors.AccentRose, fontWeight = FontWeight.Medium)
@@ -366,7 +371,7 @@ fun SettingsScreen(vm: MainViewModel) {
                     .fillMaxWidth()
                     .clip(TiebaShapes.Card)
                     .background(TiebaColors.SurfaceCardGradient)
-                    .border(0.8.dp, TiebaColors.BorderSubtle, TiebaShapes.Card)
+                    .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.Card)
                     .padding(11.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -385,10 +390,10 @@ fun SettingsScreen(vm: MainViewModel) {
                                 .background(if (selected) TiebaColors.PrimaryContainer else TiebaColors.SurfaceCardSecondary)
                                 .border(
                                     0.8.dp,
-                                    if (selected) TiebaColors.PrimaryBorder else TiebaColors.BorderSubtle,
+                                    if (selected) TiebaColors.PrimaryRimLightBorder else TiebaColors.RimLightBorder,
                                     TiebaShapes.Button
                                 )
-                                .clickable { vm.setFontSize(size) },
+                                .wearBounceClick { vm.setFontSize(size) },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -410,7 +415,7 @@ fun SettingsScreen(vm: MainViewModel) {
                     .fillMaxWidth()
                     .clip(TiebaShapes.Card)
                     .background(TiebaColors.SurfaceCardGradient)
-                    .border(0.8.dp, TiebaColors.BorderSubtle, TiebaShapes.Card)
+                    .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.Card)
                     .padding(11.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -429,10 +434,10 @@ fun SettingsScreen(vm: MainViewModel) {
                                 .background(if (selected) TiebaColors.PrimaryContainer else TiebaColors.SurfaceCardSecondary)
                                 .border(
                                     0.8.dp,
-                                    if (selected) TiebaColors.PrimaryBorder else TiebaColors.BorderSubtle,
+                                    if (selected) TiebaColors.PrimaryRimLightBorder else TiebaColors.RimLightBorder,
                                     TiebaShapes.Button
                                 )
-                                .clickable {
+                                .wearBounceClick {
                                     vm.setCrownInverted(inverted)
                                     RotaryHapticManager.performScrollTick(null, null)
                                 },
@@ -463,7 +468,7 @@ fun SettingsScreen(vm: MainViewModel) {
                     .fillMaxWidth()
                     .clip(TiebaShapes.Card)
                     .background(TiebaColors.SurfaceCardGradient)
-                    .border(0.8.dp, TiebaColors.BorderSubtle, TiebaShapes.Card)
+                    .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.Card)
                     .padding(11.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -477,6 +482,11 @@ fun SettingsScreen(vm: MainViewModel) {
                         modifier = Modifier
                             .clip(TiebaShapes.Badge)
                             .background(if (running) TiebaColors.AccentMintContainer else TiebaColors.SurfaceHighlight)
+                            .border(
+                                0.6.dp,
+                                if (running) TiebaColors.MintRimLightBorder else TiebaColors.RimLightBorder,
+                                TiebaShapes.Badge
+                            )
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
@@ -499,7 +509,7 @@ fun SettingsScreen(vm: MainViewModel) {
                             .fillMaxWidth()
                             .clip(TiebaShapes.Badge)
                             .background(TiebaColors.PrimaryContainer)
-                            .border(0.8.dp, TiebaColors.PrimaryBorder, TiebaShapes.Badge)
+                            .border(0.8.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Badge)
                             .padding(vertical = 7.dp, horizontal = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -626,16 +636,21 @@ private fun PostCard(
     onFloor: (Long) -> Unit,
     onImage: (String) -> Unit
 ) {
+    val isOp = post.floor == 1
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(TiebaShapes.Card)
-            .background(TiebaColors.SurfaceCardGradient)
-            .border(0.8.dp, TiebaColors.BorderSubtle, TiebaShapes.Card)
+            .background(if (isOp) TiebaColors.OpCardGradient else TiebaColors.SurfaceCardGradient)
+            .border(
+                0.8.dp,
+                if (isOp) TiebaColors.OpRimLightBorder else TiebaColors.RimLightBorder,
+                TiebaShapes.Card
+            )
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // 楼层头部：楼主标识与作者信息
+        // 楼层头部：楼主专属高光与作者信息
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -644,23 +659,23 @@ private fun PostCard(
             Box(
                 modifier = Modifier
                     .clip(TiebaShapes.MicroBadge)
-                    .background(if (post.floor == 1) TiebaColors.PrimaryContainer else TiebaColors.SurfaceHighlight)
+                    .background(if (isOp) TiebaColors.PrimaryContainer else TiebaColors.SurfaceHighlight)
                     .border(
                         0.6.dp,
-                        if (post.floor == 1) TiebaColors.PrimaryBorder else TiebaColors.BorderSubtle,
+                        if (isOp) TiebaColors.PrimaryRimLightBorder else TiebaColors.RimLightBorder,
                         TiebaShapes.MicroBadge
                     )
                     .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
                 Text(
                     text = when (post.floor) {
-                        1 -> "楼主"
+                        1 -> "楼主 · OP"
                         0 -> "回复"
                         else -> "${post.floor} 楼"
                     },
                     fontSize = 11.sp,
-                    fontWeight = if (post.floor == 1) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (post.floor == 1) TiebaColors.Primary else TiebaColors.TextMuted
+                    fontWeight = if (isOp) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (isOp) TiebaColors.Primary else TiebaColors.TextMuted
                 )
             }
             Text(
@@ -696,7 +711,7 @@ private fun PostCard(
             ReadingNote("此楼暂无可显示内容")
         }
 
-        // 楼中楼回复入口胶囊
+        // 楼中楼回复入口胶囊（触控弹性微缩放）
         if (post.replyCount > 0 || post.subPosts.isNotEmpty()) {
             val replyCount = maxOf(post.replyCount, post.subPosts.size)
             Box(
@@ -704,8 +719,8 @@ private fun PostCard(
                     .fillMaxWidth()
                     .clip(TiebaShapes.Button)
                     .background(TiebaColors.SurfaceInteractive)
-                    .border(0.6.dp, TiebaColors.BorderHighlight, TiebaShapes.Button)
-                    .clickable { onFloor(post.id) }
+                    .border(0.6.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Button)
+                    .wearBounceClick { onFloor(post.id) }
                     .padding(horizontal = 10.dp, vertical = 7.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -730,7 +745,7 @@ private fun SubPostCard(
             .fillMaxWidth()
             .clip(TiebaShapes.SubCard)
             .background(TiebaColors.SurfaceCardGradient)
-            .border(0.8.dp, TiebaColors.BorderSubtle, TiebaShapes.SubCard)
+            .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.SubCard)
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -743,6 +758,7 @@ private fun SubPostCard(
                 modifier = Modifier
                     .clip(TiebaShapes.MicroBadge)
                     .background(TiebaColors.SurfaceHighlight)
+                    .border(0.6.dp, TiebaColors.RimLightBorder, TiebaShapes.MicroBadge)
                     .padding(horizontal = 5.dp, vertical = 1.5.dp)
             ) {
                 Text(
@@ -947,7 +963,7 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
             )
         }
 
-        // 左上角悬浮退出按钮
+        // 左上角悬浮退出按钮（拟态表镜微光描边 + 硬件加速微弹性按压）
         Box(
             modifier = Modifier
                 .align(Alignment.TopStart)
@@ -955,8 +971,8 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                 .size(34.dp)
                 .clip(TiebaShapes.Pill)
                 .background(Color(0xD912151D))
-                .border(0.8.dp, TiebaColors.BorderHighlight, TiebaShapes.Pill)
-                .clickable(onClick = onBack),
+                .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.Pill)
+                .wearBounceClick(onClick = onBack),
             contentAlignment = Alignment.Center
         ) {
             Text("←", fontSize = 15.sp, color = TiebaColors.TextPrimary, fontWeight = FontWeight.Bold)
@@ -970,8 +986,8 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                     .padding(bottom = 22.dp)
                     .clip(TiebaShapes.Pill)
                     .background(Color(0xD912151D))
-                    .border(0.8.dp, TiebaColors.BorderHighlight, TiebaShapes.Pill)
-                    .clickable {
+                    .border(0.8.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Pill)
+                    .wearBounceClick {
                         scale = 1f
                         offsetX = 0f
                         offsetY = 0f

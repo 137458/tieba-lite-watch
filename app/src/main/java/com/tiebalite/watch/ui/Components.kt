@@ -144,7 +144,7 @@ fun PageTitle(title: String, subtitle: String? = null) {
                 modifier = Modifier
                     .clip(TiebaShapes.Badge)
                     .background(TiebaColors.PrimaryContainer)
-                    .border(0.6.dp, TiebaColors.PrimaryBorder, TiebaShapes.Badge)
+                    .border(0.6.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Badge)
                     .padding(horizontal = 8.dp, vertical = 2.dp)
             ) {
                 Text(
@@ -179,8 +179,8 @@ fun ActionChip(
             .fillMaxWidth()
             .clip(TiebaShapes.SubCard)
             .background(TiebaColors.SurfaceCardGradient)
-            .border(0.8.dp, TiebaColors.BorderSubtle, TiebaShapes.SubCard)
-            .clickable(onClick = onClick)
+            .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.SubCard)
+            .wearBounceClick(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -241,7 +241,7 @@ fun ErrorItem(message: String, retry: () -> Unit) {
             .fillMaxWidth()
             .clip(TiebaShapes.SubCard)
             .background(TiebaColors.AccentRoseContainer)
-            .border(0.8.dp, TiebaColors.AccentRoseBorder, TiebaShapes.SubCard)
+            .border(0.8.dp, TiebaColors.RoseRimLightBorder, TiebaShapes.SubCard)
             .padding(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -258,11 +258,11 @@ fun LoadMoreChip(hasMore: Boolean, refreshing: Boolean, onLoadMore: () -> Unit) 
     } else if (hasMore) {
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(TiebaShapes.SubCard)
+                .fillMaxWidth(0.92f)
+                .clip(TiebaShapes.Pill)
                 .background(TiebaColors.SurfaceCardGradient)
-                .border(0.8.dp, TiebaColors.BorderSubtle, TiebaShapes.SubCard)
-                .clickable(onClick = onLoadMore)
+                .border(0.8.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Pill)
+                .wearBounceClick(onClick = onLoadMore)
                 .padding(horizontal = 14.dp, vertical = 9.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -295,9 +295,9 @@ fun BackToTopChip(
         modifier = modifier
             .clip(TiebaShapes.Pill)
             .background(TiebaColors.SurfaceCardElevated)
-            .border(0.8.dp, TiebaColors.BorderHighlight, TiebaShapes.Pill)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .border(0.8.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Pill)
+            .wearBounceClick(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
     ) {
         Text("↑ 回到顶部", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = TiebaColors.Primary)
@@ -311,12 +311,12 @@ fun ThreadCard(thread: ThreadSummary, onClick: () -> Unit, onImage: (String) -> 
             .fillMaxWidth()
             .clip(TiebaShapes.Card)
             .background(TiebaColors.SurfaceCardGradient)
-            .border(0.8.dp, TiebaColors.BorderSubtle, TiebaShapes.Card)
-            .clickable(onClick = onClick)
+            .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.Card)
+            .wearBounceClick(onClick = onClick)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // 顶部吧名徽章与回复数
+        // 顶部复杂功能徽章行：吧名徽章 + 回复气泡微标
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -326,29 +326,43 @@ fun ThreadCard(thread: ThreadSummary, onClick: () -> Unit, onImage: (String) -> 
                 modifier = Modifier
                     .clip(TiebaShapes.Badge)
                     .background(TiebaColors.PrimaryContainer)
-                    .border(0.6.dp, TiebaColors.PrimaryBorder, TiebaShapes.Badge)
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .border(0.6.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Badge)
+                    .padding(horizontal = 7.dp, vertical = 2.dp)
             ) {
-                Text(
-                    text = thread.forumName.ifBlank { "贴吧" },
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TiebaColors.Primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text("#", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TiebaColors.Primary)
+                    Text(
+                        text = thread.forumName.ifBlank { "贴吧" },
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TiebaColors.Primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             Box(
                 modifier = Modifier
-                    .clip(TiebaShapes.Badge)
+                    .clip(TiebaShapes.Pill)
                     .background(TiebaColors.SurfaceHighlight)
-                    .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                    .border(0.6.dp, TiebaColors.RimLightBorder, TiebaShapes.Pill)
+                    .padding(horizontal = 7.dp, vertical = 2.dp)
             ) {
-                Text(
-                    text = "${thread.replyCount} 评",
-                    fontSize = 10.sp,
-                    color = TiebaColors.TextMuted
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text("💬", fontSize = 9.sp)
+                    Text(
+                        text = "${thread.replyCount}",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TiebaColors.TextSecondary
+                    )
+                }
             }
         }
 
@@ -417,7 +431,7 @@ fun WatchImage(media: Media, onImage: (String) -> Unit) {
                 .aspectRatio(ratio)
                 .clip(TiebaShapes.SubCard)
                 .background(TiebaColors.SurfaceHighlight)
-                .border(0.6.dp, TiebaColors.BorderSubtle, TiebaShapes.SubCard)
+                .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.SubCard)
                 .clickable { onImage(com.tiebalite.watch.proto.TiebaProto.toOriginalImageUrl(media.url.ifBlank { url })) },
             contentScale = ContentScale.Crop
         )
