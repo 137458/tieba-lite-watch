@@ -1,5 +1,11 @@
 package com.tiebalite.watch.ui
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +33,7 @@ import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumnDefaults
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.wear.compose.material.*
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -60,12 +67,14 @@ fun RotaryScalingLazyColumn(
         InertialCrownScroller(coroutineScope, state, context, view)
     }
 
-    LaunchedEffect(isActiveScreen) {
+    // 焦点自动找回（Lifecycle Self-Healing）：在页面恢复 RESUMED 状态时主动调度 requestFocus
+    LifecycleResumeEffect(isActiveScreen) {
         if (isActiveScreen) {
             try {
                 focusRequester.requestFocus()
             } catch (_: Throwable) {}
         }
+        onPauseOrDispose {}
     }
 
     DisposableEffect(inertialScroller, isActiveScreen, crownInverted) {
@@ -231,6 +240,129 @@ fun LoadingItem() {
             strokeWidth = 2.dp,
             indicatorColor = TiebaColors.Primary
         )
+    }
+}
+
+/**
+ * 穿戴端暗色胶囊微光骨架条 (Shimmer Capsule)
+ * 轻量呼吸微光动画，防假死等待体验
+ */
+@Composable
+fun ShimmerCapsule(
+    modifier: Modifier = Modifier,
+    shape: androidx.compose.ui.graphics.Shape = TiebaShapes.Pill
+) {
+    val transition = rememberInfiniteTransition(label = "shimmerTransition")
+    val progress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "shimmerProgress"
+    )
+    val shimmerColor = androidx.compose.ui.graphics.lerp(
+        start = Color(0xFF141720),
+        stop = Color(0xFF262C3A),
+        fraction = progress
+    )
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(shimmerColor)
+    )
+}
+
+@Composable
+fun ThreadCardSkeleton() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(TiebaShapes.Card)
+            .background(TiebaColors.SurfaceCardGradient)
+            .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.Card)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ShimmerCapsule(modifier = Modifier.width(52.dp).height(16.dp), shape = TiebaShapes.Badge)
+            ShimmerCapsule(modifier = Modifier.width(36.dp).height(16.dp), shape = TiebaShapes.Pill)
+        }
+        ShimmerCapsule(modifier = Modifier.fillMaxWidth(0.9f).height(16.dp))
+        ShimmerCapsule(modifier = Modifier.fillMaxWidth(0.58f).height(14.dp))
+        ShimmerCapsule(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp),
+            shape = TiebaShapes.SubCard
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.padding(top = 2.dp)
+        ) {
+            ShimmerCapsule(modifier = Modifier.size(6.dp), shape = TiebaShapes.Pill)
+            ShimmerCapsule(modifier = Modifier.width(64.dp).height(12.dp))
+        }
+    }
+}
+
+@Composable
+fun PostCardSkeleton(isOp: Boolean = false) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(TiebaShapes.Card)
+            .background(if (isOp) TiebaColors.OpCardGradient else TiebaColors.SurfaceCardGradient)
+            .border(
+                0.8.dp,
+                if (isOp) TiebaColors.OpRimLightBorder else TiebaColors.RimLightBorder,
+                TiebaShapes.Card
+            )
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            ShimmerCapsule(modifier = Modifier.width(48.dp).height(16.dp), shape = TiebaShapes.MicroBadge)
+            ShimmerCapsule(modifier = Modifier.width(80.dp).height(14.dp))
+        }
+        ShimmerCapsule(modifier = Modifier.fillMaxWidth().height(14.dp))
+        ShimmerCapsule(modifier = Modifier.fillMaxWidth(0.92f).height(14.dp))
+        ShimmerCapsule(modifier = Modifier.fillMaxWidth(0.65f).height(14.dp))
+    }
+}
+
+@Composable
+fun ForumItemCardSkeleton() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(TiebaShapes.SubCard)
+            .background(TiebaColors.SurfaceCardGradient)
+            .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.SubCard)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ShimmerCapsule(modifier = Modifier.width(90.dp).height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                ShimmerCapsule(modifier = Modifier.width(36.dp).height(16.dp), shape = TiebaShapes.Badge)
+                ShimmerCapsule(modifier = Modifier.width(42.dp).height(16.dp), shape = TiebaShapes.Badge)
+            }
+        }
     }
 }
 
@@ -440,3 +572,55 @@ fun WatchImage(media: Media, onImage: (String) -> Unit) {
         }
     }
 }
+
+/**
+ * 手表端极简纯黑白二维码渲染组件
+ * 用于局域网配网，手机一扫即开输入页面
+ */
+@Composable
+fun QrCodeImage(
+    content: String,
+    modifier: Modifier = Modifier,
+    sizeDp: androidx.compose.ui.unit.Dp = 120.dp
+) {
+    val qr = remember(content) {
+        if (content.isNotBlank() && content.startsWith("http")) {
+            runCatching {
+                com.tiebalite.watch.localserver.QrCode.encodeText(content, com.tiebalite.watch.localserver.QrCode.Ecc.LOW)
+            }.getOrNull()
+        } else null
+    }
+    if (qr == null) return
+
+    val quietZone = 2
+    val moduleCount = qr.size + quietZone * 2
+    Box(
+        modifier = modifier
+            .size(sizeDp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.White)
+            .padding(6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+            val cellSize = size.minDimension / moduleCount
+            val offsetX = (size.width - cellSize * moduleCount) / 2f
+            val offsetY = (size.height - cellSize * moduleCount) / 2f
+            for (y in 0 until qr.size) {
+                for (x in 0 until qr.size) {
+                    if (qr.getModule(x, y)) {
+                        drawRect(
+                            color = Color.Black,
+                            topLeft = androidx.compose.ui.geometry.Offset(
+                                offsetX + (x + quietZone) * cellSize,
+                                offsetY + (y + quietZone) * cellSize
+                            ),
+                            size = androidx.compose.ui.geometry.Size(cellSize + 0.4f, cellSize + 0.4f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

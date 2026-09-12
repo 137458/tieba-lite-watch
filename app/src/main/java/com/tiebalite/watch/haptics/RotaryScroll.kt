@@ -26,7 +26,7 @@ object CrownScrollHelper {
     const val VIBRATION_THRESHOLD_PIXELS = 24f
 
     @Volatile
-    private var accumulatedDistance = 0f
+    private var accumulator = RotaryAccumulator(VIBRATION_THRESHOLD_PIXELS)
 
     /**
      * 判断 MotionEvent 是否为表冠滚动事件
@@ -70,7 +70,7 @@ object CrownScrollHelper {
     }
 
     /**
-     * 执行表冠滚动分发：精准物理移动 + 对齐 OPPO 官方 24px 齿轮门限微振
+     * 执行表冠滚动分发：精准物理移动 + 对齐 OPPO 官方 24px/28dp 齿轮门限微振
      */
     fun dispatchScroll(
         rawOrPixelDelta: Float,
@@ -89,10 +89,8 @@ object CrownScrollHelper {
         // 顺时针旋转向下滚动（scrollPixels > 0）：Compose 需传负向偏移 -scrollPixels 驱动内容上移翻页
         scrollState.dispatchRawDelta(-scrollPixels)
 
-        // 对齐 OPPO 原厂 24px 齿轮门限累加，位移达到阈值即触发 1 次微振，杜绝过密连续震颤
-        accumulatedDistance += abs(scrollPixels)
-        if (accumulatedDistance >= VIBRATION_THRESHOLD_PIXELS) {
-            accumulatedDistance = 0f
+        // 对齐门限位移累加器，位移达到阈值即触发 1 次微振并清零，杜绝过密连续震颤
+        if (accumulator.onDelta(scrollPixels)) {
             RotaryHapticManager.performScrollTick(context, view)
         }
     }
@@ -217,7 +215,11 @@ class InertialCrownScroller(
     private var flingJob: kotlinx.coroutines.Job? = null
     private var velocity = 0f
     private var lastEventTime = 0L
-    private var accumulatedDistance = 0f
+    private val rotaryAccumulator = RotaryAccumulator(
+        threshold = (context?.resources?.displayMetrics?.density?.times(RotaryAccumulator.DEFAULT_THRESHOLD))
+            ?: CrownScrollHelper.VIBRATION_THRESHOLD_PIXELS,
+        onTick = { RotaryHapticManager.performScrollTick(context, view) }
+    )
     private var lastBoundaryHapticTime = 0L
 
     var isFlinging: Boolean = false
@@ -228,6 +230,7 @@ class InertialCrownScroller(
         flingJob = null
         velocity = 0f
         isFlinging = false
+        rotaryAccumulator.reset()
     }
 
     fun onCrownDelta(rawOrPixelDelta: Float) {
@@ -254,12 +257,8 @@ class InertialCrownScroller(
             }
         }
 
-        // 单格微振响应：严格对应物理硬件转动，手转一格震一格，手停即止
-        accumulatedDistance += abs(scrollPixels)
-        if (accumulatedDistance >= CrownScrollHelper.VIBRATION_THRESHOLD_PIXELS) {
-            accumulatedDistance = 0f
-            RotaryHapticManager.performScrollTick(context, view)
-        }
+        // 单格微振响应：对齐位移累加器，达到门限（24dp~32dp）触发一次并清零，杜绝杂音
+        rotaryAccumulator.onDelta(scrollPixels)
 
         // 角速度计算 (px/s)
         val instantVelocity = (scrollPixels / (dt / 1000f)).coerceIn(-6000f, 6000f)

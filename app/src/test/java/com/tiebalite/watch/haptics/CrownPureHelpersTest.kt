@@ -74,5 +74,47 @@ class CrownPureHelpersTest {
         val consumedAfterUnregister = RotaryBus.dispatch(2.0f)
         assertFalse(consumedAfterUnregister)
     }
+
+    @Test
+    fun rotaryAccumulatorTriggersOnceAndClearsAtThreshold() {
+        var tickCount = 0
+        val accumulator = RotaryAccumulator(threshold = 28f) {
+            tickCount++
+        }
+
+        // 累计位移未达 28f 阈值
+        assertFalse(accumulator.onDelta(10f))
+        assertFalse(accumulator.onDelta(10f))
+        assertEquals(0, tickCount)
+        assertEquals(20f, accumulator.currentAccumulated, 0.001f)
+
+        // 累计达到 30f >= 28f：触发一次微振并清零计数器
+        assertTrue(accumulator.onDelta(10f))
+        assertEquals(1, tickCount)
+        assertEquals(0f, accumulator.currentAccumulated, 0.001f)
+
+        // 再次累加
+        assertFalse(accumulator.onDelta(15f))
+        assertEquals(1, tickCount)
+        assertEquals(15f, accumulator.currentAccumulated, 0.001f)
+
+        // 重置清零
+        accumulator.reset()
+        assertEquals(0f, accumulator.currentAccumulated, 0.001f)
+    }
+
+    @Test
+    fun rotaryAccumulatorHandlesOppositeDirections() {
+        var tickCount = 0
+        val accumulator = RotaryAccumulator(threshold = 24f) {
+            tickCount++
+        }
+
+        // 绝对值累加位移
+        accumulator.onDelta(-12f)
+        accumulator.onDelta(12f)
+        assertEquals(1, tickCount)
+        assertEquals(0f, accumulator.currentAccumulated, 0.001f)
+    }
 }
 

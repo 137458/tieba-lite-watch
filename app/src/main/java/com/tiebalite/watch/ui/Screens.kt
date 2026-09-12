@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.foundation.lazy.items
@@ -39,6 +40,7 @@ import coil.request.ImageRequest
 import com.tiebalite.watch.LoadState
 import com.tiebalite.watch.MainViewModel
 import com.tiebalite.watch.haptics.CrownScrollHelper
+import com.tiebalite.watch.haptics.RotaryAccumulator
 import com.tiebalite.watch.haptics.RotaryHapticManager
 import com.tiebalite.watch.model.*
 import kotlinx.coroutines.launch
@@ -274,7 +276,7 @@ fun ForumsScreen(vm: MainViewModel, onForum: (String) -> Unit) {
     RotaryScalingLazyColumn {
         item("title") { PageTitle("关注的贴吧", "我的社区") }
         item("sign") { ActionChip("一键签到", vm::signAll) }
-        loadStatus(state) { vm.loadForums(true) }
+        loadStatus(state, { vm.loadForums(true) }, skeletonCount = 4) { ForumItemCardSkeleton() }
         if (state is LoadState.Ready && forums.isEmpty()) item("empty") { ReadingNote("还没有关注的贴吧") }
         items(forums, key = { "forum:${it.name}" }) { forum ->
             ForumItemCard(forum = forum, onClick = { onForum(forum.name) })
@@ -498,26 +500,53 @@ fun SettingsScreen(vm: MainViewModel) {
                     }
                 }
                 Text(
-                    text = if (running) "使用手机或电脑浏览器访问：" else "同 Wi-Fi 下手机打开浏览器即可直接导入 BDUSS 凭证。",
+                    text = if (running) "使用手机相机扫码，或浏览器直接访问：" else "同 Wi-Fi 下手机打开浏览器即可直接导入 BDUSS 凭证。",
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                     color = TiebaColors.TextSecondary
                 )
-                if (running && address.isNotBlank()) {
+                if (running && address.isNotBlank() && address.startsWith("http")) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        QrCodeImage(
+                            content = address,
+                            sizeDp = 124.dp
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(TiebaShapes.Badge)
+                                .background(TiebaColors.PrimaryContainer)
+                                .border(0.8.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Badge)
+                                .padding(vertical = 5.dp, horizontal = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = address.removePrefix("http://"),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TiebaColors.Primary
+                            )
+                        }
+                    }
+                } else if (running && address.isNotBlank()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(TiebaShapes.Badge)
-                            .background(TiebaColors.PrimaryContainer)
-                            .border(0.8.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Badge)
+                            .background(TiebaColors.SurfaceHighlight)
+                            .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.Badge)
                             .padding(vertical = 7.dp, horizontal = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = address.removePrefix("http://"),
-                            fontSize = 13.sp,
+                            text = address,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = TiebaColors.Primary
+                            color = TiebaColors.TextMuted
                         )
                     }
                 }
@@ -574,14 +603,74 @@ fun ThreadScreen(vm: MainViewModel, tid: Long, onFloor: (Long) -> Unit, onImage:
     LaunchedEffect(tid, credentials.bduss, credentials.stoken) { vm.loadThread(tid) }
     val page = (state as? LoadState.Ready)?.value
     val posts = remember(page) { validItems(page?.posts.orEmpty()) { it.id } }
+    val chunkedPosts = remember(posts) {
+        posts.map { post -> post to chunkPostContent(post.content, limit = 360) }
+    }
 
     RotaryScalingLazyColumn(state = listState) {
         item("title") { PageTitle(page?.title?.ifBlank { "帖子详情" } ?: "帖子详情", page?.forum?.name?.let { "${it}吧 · 正文" }) }
-        loadStatus(state) { vm.loadThread(tid, true) }
+        loadStatus(state, { vm.loadThread(tid, true) }, skeletonCount = 3) { PostCardSkeleton(isOp = it == 0) }
         if (page != null && posts.isEmpty()) item("empty") { ReadingNote("暂无楼层内容") }
 
-        items(posts, key = { "post:${it.id}" }) { post ->
-            PostCard(post = post, fontSize = fontSize, onFloor = onFloor, onImage = onImage)
+        // 长贴文本切片分块（Card Chunking）：每 300~500 字拆分独立卡片懒加载，杜绝单组件超大排版掉帧
+        chunkedPosts.forEach { (post, chunks) ->
+            if (chunks.size <= 1) {
+                item("post:${post.id}") {
+                    PostCard(
+                        post = post,
+                        fontSize = fontSize,
+                        contentOverride = chunks.firstOrNull(),
+                        onFloor = onFloor,
+                        onImage = onImage
+                    )
+                }
+            } else {
+                // 分块 1：带楼层标记与作者头部的起始卡片
+                item("post:${post.id}:0") {
+                    PostCard(
+                        post = post,
+                        fontSize = fontSize,
+                        contentOverride = chunks[0],
+                        chunkIndex = 0,
+                        totalChunks = chunks.size,
+                        showAuthorHeader = true,
+                        showMediaAndFooter = false,
+                        onFloor = onFloor,
+                        onImage = onImage
+                    )
+                }
+                // 分块 2..N-1：独立的中间正文纯文本卡片
+                for (i in 1 until chunks.size - 1) {
+                    item("post:${post.id}:$i") {
+                        PostCard(
+                            post = post,
+                            fontSize = fontSize,
+                            contentOverride = chunks[i],
+                            chunkIndex = i,
+                            totalChunks = chunks.size,
+                            showAuthorHeader = false,
+                            showMediaAndFooter = false,
+                            onFloor = onFloor,
+                            onImage = onImage
+                        )
+                    }
+                }
+                // 结尾分块：正文尾段 + 媒体内容 + 楼中楼回复入口
+                val lastIdx = chunks.size - 1
+                item("post:${post.id}:$lastIdx") {
+                    PostCard(
+                        post = post,
+                        fontSize = fontSize,
+                        contentOverride = chunks[lastIdx],
+                        chunkIndex = lastIdx,
+                        totalChunks = chunks.size,
+                        showAuthorHeader = false,
+                        showMediaAndFooter = true,
+                        onFloor = onFloor,
+                        onImage = onImage
+                    )
+                }
+            }
         }
 
         if (page != null) {
@@ -610,7 +699,7 @@ fun FloorScreen(vm: MainViewModel, tid: Long, pid: Long) {
 
     RotaryScalingLazyColumn(state = listState) {
         item("title") { PageTitle("楼中楼", "继续对话") }
-        loadStatus(state) { vm.loadFloor(tid, pid, true) }
+        loadStatus(state, { vm.loadFloor(tid, pid, true) }, skeletonCount = 3) { PostCardSkeleton() }
         if (page != null && replies.isEmpty()) item("empty") { ReadingNote("还没有回复") }
 
         items(replies, key = { "reply:${it.id}" }) { post ->
@@ -633,10 +722,16 @@ fun FloorScreen(vm: MainViewModel, tid: Long, pid: Long) {
 private fun PostCard(
     post: Post,
     fontSize: Int,
+    contentOverride: String? = null,
+    chunkIndex: Int = 0,
+    totalChunks: Int = 1,
+    showAuthorHeader: Boolean = true,
+    showMediaAndFooter: Boolean = true,
     onFloor: (Long) -> Unit,
     onImage: (String) -> Unit
 ) {
     val isOp = post.floor == 1
+    val displayContent = contentOverride ?: post.content
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -651,49 +746,95 @@ private fun PostCard(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // 楼层头部：楼主专属高光与作者信息
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .clip(TiebaShapes.MicroBadge)
-                    .background(if (isOp) TiebaColors.PrimaryContainer else TiebaColors.SurfaceHighlight)
-                    .border(
-                        0.6.dp,
-                        if (isOp) TiebaColors.PrimaryRimLightBorder else TiebaColors.RimLightBorder,
-                        TiebaShapes.MicroBadge
-                    )
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
+        if (showAuthorHeader) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                Box(
+                    modifier = Modifier
+                        .clip(TiebaShapes.MicroBadge)
+                        .background(if (isOp) TiebaColors.PrimaryContainer else TiebaColors.SurfaceHighlight)
+                        .border(
+                            0.6.dp,
+                            if (isOp) TiebaColors.PrimaryRimLightBorder else TiebaColors.RimLightBorder,
+                            TiebaShapes.MicroBadge
+                        )
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = when (post.floor) {
+                            1 -> "楼主 · OP"
+                            0 -> "回复"
+                            else -> "${post.floor} 楼"
+                        },
+                        fontSize = 11.sp,
+                        fontWeight = if (isOp) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (isOp) TiebaColors.Primary else TiebaColors.TextMuted
+                    )
+                }
                 Text(
-                    text = when (post.floor) {
-                        1 -> "楼主 · OP"
-                        0 -> "回复"
-                        else -> "${post.floor} 楼"
-                    },
-                    fontSize = 11.sp,
-                    fontWeight = if (isOp) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (isOp) TiebaColors.Primary else TiebaColors.TextMuted
+                    text = post.author.label,
+                    color = TiebaColors.TextPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (totalChunks > 1) {
+                    Box(
+                        modifier = Modifier
+                            .clip(TiebaShapes.Badge)
+                            .background(TiebaColors.SurfaceHighlight)
+                            .border(0.6.dp, TiebaColors.RimLightBorder, TiebaShapes.Badge)
+                            .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                    ) {
+                        Text("${chunkIndex + 1}/$totalChunks", fontSize = 9.5.sp, color = TiebaColors.TextMuted)
+                    }
+                }
+            }
+        } else {
+            // 切片延续卡片头部指示
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(TiebaShapes.Badge)
+                        .background(if (isOp) TiebaColors.PrimaryContainer else TiebaColors.SurfaceHighlight)
+                        .border(
+                            0.6.dp,
+                            if (isOp) TiebaColors.PrimaryRimLightBorder else TiebaColors.RimLightBorder,
+                            TiebaShapes.Badge
+                        )
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = if (isOp) "正文续 · ${chunkIndex + 1}/$totalChunks" else "${post.floor}楼续 · ${chunkIndex + 1}/$totalChunks",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (isOp) TiebaColors.Primary else TiebaColors.TextMuted
+                    )
+                }
+                Text(
+                    text = post.author.label,
+                    color = TiebaColors.TextMuted,
+                    fontSize = 10.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Text(
-                text = post.author.label,
-                color = TiebaColors.TextPrimary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
         }
 
         // 正文内容：自然连贯文本流排版，行高 1.55 倍，杜绝生硬截断
-        if (post.content.isNotBlank()) {
+        if (displayContent.isNotBlank()) {
             val lineHeight = (fontSize * 1.55f).sp
             Text(
-                text = post.content.trim(),
+                text = displayContent.trim(),
                 fontSize = fontSize.sp,
                 lineHeight = lineHeight,
                 color = TiebaColors.TextPrimary,
@@ -701,35 +842,37 @@ private fun PostCard(
             )
         }
 
-        // 媒体内容
-        val media = post.media.firstOrNull() ?: post.videoCover.takeIf { it.isNotBlank() }?.let { Media(it, type = MediaType.VIDEO) }
-        if (media != null) {
-            WatchImage(media, onImage)
-        }
+        if (showMediaAndFooter) {
+            // 媒体内容
+            val media = post.media.firstOrNull() ?: post.videoCover.takeIf { it.isNotBlank() }?.let { Media(it, type = MediaType.VIDEO) }
+            if (media != null) {
+                WatchImage(media, onImage)
+            }
 
-        if (post.content.isBlank() && media == null) {
-            ReadingNote("此楼暂无可显示内容")
-        }
+            if (displayContent.isBlank() && media == null) {
+                ReadingNote("此楼暂无可显示内容")
+            }
 
-        // 楼中楼回复入口胶囊（触控弹性微缩放）
-        if (post.replyCount > 0 || post.subPosts.isNotEmpty()) {
-            val replyCount = maxOf(post.replyCount, post.subPosts.size)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(TiebaShapes.Button)
-                    .background(TiebaColors.SurfaceInteractive)
-                    .border(0.6.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Button)
-                    .wearBounceClick { onFloor(post.id) }
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "查看 $replyCount 条楼中楼回复 →",
-                    fontSize = 11.5.sp,
-                    color = TiebaColors.Primary,
-                    fontWeight = FontWeight.Medium
-                )
+            // 楼中楼回复入口胶囊（触控弹性微缩放）
+            if (post.replyCount > 0 || post.subPosts.isNotEmpty()) {
+                val replyCount = maxOf(post.replyCount, post.subPosts.size)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(TiebaShapes.Button)
+                        .background(TiebaColors.SurfaceInteractive)
+                        .border(0.6.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Button)
+                        .wearBounceClick { onFloor(post.id) }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "查看 $replyCount 条楼中楼回复 →",
+                        fontSize = 11.5.sp,
+                        color = TiebaColors.Primary,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
         }
     }
@@ -790,9 +933,25 @@ private fun SubPostCard(
     }
 }
 
-private fun <T> ScalingLazyListScope.loadStatus(state: LoadState<T>, retry: () -> Unit) {
+private fun <T> ScalingLazyListScope.loadStatus(
+    state: LoadState<T>,
+    retry: () -> Unit
+) {
+    loadStatus(state, retry, skeletonCount = 3) { ThreadCardSkeleton() }
+}
+
+private fun <T> ScalingLazyListScope.loadStatus(
+    state: LoadState<T>,
+    retry: () -> Unit,
+    skeletonCount: Int,
+    skeletonItem: @Composable (Int) -> Unit
+) {
     when (state) {
-        LoadState.Loading -> item("loading") { LoadingItem() }
+        LoadState.Loading -> {
+            items(skeletonCount, key = { "skeleton:$it" }) { index ->
+                skeletonItem(index)
+            }
+        }
         is LoadState.Failed -> item("error") { ErrorItem(state.message, retry) }
         is LoadState.Ready -> {
             if (state.refreshing) item("refreshing") { ReadingNote("正在更新，仍可继续阅读") }
@@ -809,16 +968,23 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
     var offsetX by remember(originalUrl) { mutableFloatStateOf(0f) }
     var offsetY by remember(originalUrl) { mutableFloatStateOf(0f) }
     var isLoading by remember(originalUrl) { mutableStateOf(true) }
-    var accumulatedZoomDelta by remember(originalUrl) { mutableFloatStateOf(0f) }
     val context = LocalContext.current
     val view = LocalView.current
     val isActiveScreen = LocalIsActiveScreen.current
     val crownInverted = LocalCrownInverted.current
     val focusRequester = remember { FocusRequester() }
+    val rotaryPixelAccumulator = remember(context, view) {
+        RotaryAccumulator(28f) { RotaryHapticManager.performScrollTick(context, view) }
+    }
+    val rotaryDetentAccumulator = remember(context, view) {
+        RotaryAccumulator(0.8f) { RotaryHapticManager.performScrollTick(context, view) }
+    }
+
+    // 内存硬约束：全局单图最大采样/解码尺寸限制为 466px（对齐手表 466x466 屏幕）
     val request = remember(originalUrl, context) {
         ImageRequest.Builder(context)
             .data(originalUrl)
-            .size(1280, 1280)
+            .size(466, 466)
             .allowRgb565(true)
             .crossfade(false)
             .listener(
@@ -829,12 +995,14 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
             .build()
     }
 
-    LaunchedEffect(isActiveScreen) {
+    // 焦点自动找回（Lifecycle Self-Healing）：在页面恢复 RESUMED 状态时主动调度 requestFocus
+    LifecycleResumeEffect(isActiveScreen) {
         if (isActiveScreen) {
             try {
                 focusRequester.requestFocus()
             } catch (_: Throwable) {}
         }
+        onPauseOrDispose {}
     }
 
     // 绑定物理表冠总线：旋转即时缩放 + 门限防抖震动反馈
@@ -853,11 +1021,7 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                         offsetX = 0f
                         offsetY = 0f
                     }
-                    accumulatedZoomDelta += abs(effectiveDelta)
-                    if (accumulatedZoomDelta >= 0.8f) {
-                        accumulatedZoomDelta = 0f
-                        RotaryHapticManager.performScrollTick(context, view)
-                    }
+                    rotaryDetentAccumulator.onDelta(effectiveDelta)
                     if ((newScale == 1f && oldScale > 1f) || (newScale == 4f && oldScale < 4f)) {
                         RotaryHapticManager.performBoundaryFeedback(context, view)
                     }
@@ -888,11 +1052,7 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                             offsetX = 0f
                             offsetY = 0f
                         }
-                        accumulatedZoomDelta += abs(pixels)
-                        if (accumulatedZoomDelta >= 24f) {
-                            accumulatedZoomDelta = 0f
-                            RotaryHapticManager.performScrollTick(context, view)
-                        }
+                        rotaryPixelAccumulator.onDelta(pixels)
                         if ((newScale == 1f && oldScale > 1f) || (newScale == 4f && oldScale < 4f)) {
                             RotaryHapticManager.performBoundaryFeedback(context, view)
                         }
@@ -921,22 +1081,62 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                 )
             }
             .pointerInput(originalUrl) {
+                // 手势优先级状态机：全屏图片缩放预览组件与 SwipeToDismissBox 手势冲突隔离
+                // 1. 当图片放大（scale > 1.0f）或平移（Pan）时，完全消费触摸事件，禁止向外冒泡给系统返回手势
+                // 2. 仅当图片缩放比例为原始 1.0x、且触点位于屏幕左侧边缘向右拖动时，才允许手势移交回 SwipeToDismissBox
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    val edgeReturn = down.position.x < size.width * 0.12f
+                    val startX = down.position.x
+                    val startY = down.position.y
+                    val edgeThreshold = size.width * 0.18f
+                    val isEdgeStart = startX <= edgeThreshold
+
+                    // 放大状态下立即消费 DOWN 事件，禁止向外冒泡给系统返回手势
+                    if (scale > 1.005f) {
+                        down.consume()
+                    }
+
                     do {
                         val event = awaitPointerEvent()
                         val fingers = event.changes.count { it.pressed }
-                        if (event.changes.none { it.isConsumed } && (fingers >= 2 || (scale > 1f && !edgeReturn))) {
+                        val currentChange = event.changes.firstOrNull { it.pressed }
+
+                        if (fingers >= 2) {
+                            // 双指及以上：执行多指缩放与平移，必须完全消费触摸事件
                             val zoomDelta = event.calculateZoom()
                             val newScale = (scale * zoomDelta).coerceIn(1f, 4f)
                             scale = newScale
                             val pan = event.calculatePan()
-                            val maxX = size.width * (scale - 1f) / 2f
-                            val maxY = size.height * (scale - 1f) / 2f
+                            val maxX = (size.width * (scale - 1f) / 2f).coerceAtLeast(0f)
+                            val maxY = (size.height * (scale - 1f) / 2f).coerceAtLeast(0f)
                             offsetX = (offsetX + pan.x).coerceIn(-maxX, maxX)
                             offsetY = (offsetY + pan.y).coerceIn(-maxY, maxY)
                             event.changes.forEach { it.consume() }
+                        } else if (scale > 1.005f) {
+                            // 放大状态（scale > 1.0f）：执行单指拖动平移（Pan），必须完全消费事件，禁止向外冒泡
+                            val pan = event.calculatePan()
+                            val maxX = (size.width * (scale - 1f) / 2f).coerceAtLeast(0f)
+                            val maxY = (size.height * (scale - 1f) / 2f).coerceAtLeast(0f)
+                            offsetX = (offsetX + pan.x).coerceIn(-maxX, maxX)
+                            offsetY = (offsetY + pan.y).coerceIn(-maxY, maxY)
+                            event.changes.forEach { it.consume() }
+                        } else {
+                            // 图片处于原始 1.0x 状态
+                            if (currentChange != null) {
+                                val totalDragX = currentChange.position.x - startX
+                                val totalDragY = currentChange.position.y - startY
+                                val isRightSwipe = totalDragX > 8f && totalDragX > abs(totalDragY) * 1.2f
+
+                                if (isEdgeStart && isRightSwipe) {
+                                    // 仅当触点位于屏幕左侧边缘且向右拖动时，才允许手势移交回 SwipeToDismissBox
+                                    // 不消费触摸事件，让系统或父级容器接收事件触发右滑返回
+                                } else {
+                                    // 其余非边缘滑动完全消费，避免中屏误操作触发意外返回
+                                    if (abs(totalDragX) > 4f || abs(totalDragY) > 4f) {
+                                        event.changes.forEach { it.consume() }
+                                    }
+                                }
+                            }
                         }
                     } while (event.changes.any { it.pressed })
                 }

@@ -176,30 +176,47 @@ class BdussHttpServer(
     }
 
     companion object {
+        /**
+         * 从单纯 Token 字符串或用户直接粘贴的整段完整 Cookie 文本中自动抽取 BDUSS
+         * 支持形如 "BDUSS=xxxx; STOKEN=yyyy"、"Cookie: BDUSS=xxxx" 或纯 Token
+         */
         fun extractBduss(raw: String): String? {
             val trimmed = raw.trim()
             if (trimmed.isEmpty()) return null
-            val match = Regex("""(?i)(?:^|[;\s&])BDUSS=([^;\s&]+)""").find(trimmed)
+
+            // 优先通过正则 BDUSS=([^;]+) 从整段 Cookie 中抽取
+            val match = Regex("""(?i)BDUSS=([^;]+)""").find(trimmed)
             if (match != null) {
-                val value = match.groupValues[1].trim()
-                if (value.length in 20..512 && value.all { !it.isWhitespace() }) return value
+                val value = match.groupValues[1].trim().trim('"', '\'', ' ', '\r', '\n', '\t')
+                val cleaned = if (value.contains('&')) value.substringBefore('&').trim() else value
+                if (cleaned.length in 20..512 && cleaned.all { !it.isWhitespace() }) return cleaned
             }
-            val candidate = trimmed.removePrefix("BDUSS=").substringBefore(';').trim()
+
+            // 容错备选：用户仅输入纯 Token 或仅带 BDUSS= 前缀的纯字符串
+            val candidate = trimmed.removePrefix("BDUSS=").removePrefix("bduss=")
+                .substringBefore(';').substringBefore('&').trim().trim('"', '\'')
             if (candidate.length in 20..512 && candidate.all { !it.isWhitespace() }) {
                 return candidate
             }
             return null
         }
 
+        /**
+         * 从单纯 Token 字符串或整段完整 Cookie 文本中自动抽取 STOKEN
+         */
         fun extractStoken(raw: String): String? {
             val trimmed = raw.trim()
             if (trimmed.isEmpty()) return null
-            val match = Regex("""(?i)(?:^|[;\s&])STOKEN=([^;\s&]+)""").find(trimmed)
+
+            val match = Regex("""(?i)STOKEN=([^;]+)""").find(trimmed)
             if (match != null) {
-                val value = match.groupValues[1].trim()
-                if (value.isNotEmpty() && value.all { !it.isWhitespace() }) return value
+                val value = match.groupValues[1].trim().trim('"', '\'', ' ', '\r', '\n', '\t')
+                val cleaned = if (value.contains('&')) value.substringBefore('&').trim() else value
+                if (cleaned.isNotEmpty() && cleaned.all { !it.isWhitespace() }) return cleaned
             }
-            val candidate = trimmed.removePrefix("STOKEN=").substringBefore(';').trim()
+
+            val candidate = trimmed.removePrefix("STOKEN=").removePrefix("stoken=")
+                .substringBefore(';').substringBefore('&').trim().trim('"', '\'')
             if (candidate.isNotEmpty() && candidate.all { !it.isWhitespace() }) {
                 return candidate
             }
