@@ -580,7 +580,13 @@ fun WatchImage(media: Media, onImage: (String) -> Unit) {
     val context = LocalContext.current
     val url = media.thumbnail.ifBlank { media.url }
     if (url.isBlank()) return
-    val request = remember(url, context) { ImageRequest.Builder(context).data(url).size(466, 466).crossfade(false).build() }
+    val request = remember(url, context) {
+        ImageRequest.Builder(context)
+            .data(url)
+            .size(466, 466)
+            .crossfade(false)
+            .build()
+    }
     val ratio = if (media.width > 0 && media.height > 0) (media.width.toFloat() / media.height).coerceIn(0.9f, 1.8f) else 1.5f
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         AsyncImage(

@@ -17,8 +17,7 @@ class TiebaWatchApplication : Application(), ImageLoaderFactory {
             .readTimeout(20, TimeUnit.SECONDS)
             .addInterceptor { chain ->
                 val original = chain.request()
-                val originalUrl = original.url.toString()
-                val safeUrl = com.tiebalite.watch.proto.TiebaProto.toOriginalImageUrl(originalUrl)
+                val safeUrl = com.tiebalite.watch.proto.TiebaProto.toOriginalImageUrl(original.url.toString())
                 val request = original.newBuilder()
                     .url(safeUrl)
                     .header("Referer", "https://tieba.baidu.com/")
@@ -30,33 +29,7 @@ class TiebaWatchApplication : Application(), ImageLoaderFactory {
 
         return ImageLoader.Builder(this)
             .okHttpClient(imageOkHttpClient)
-            .components {
-                // 全局单图最大采样/解码尺寸上限封顶为 466px，仅限制超大原图，不拉伸小尺寸图标
-                add(Interceptor { chain ->
-                    val req = chain.request
-                    val originalResolver = req.sizeResolver
-                    val cappedResolver = coil.size.SizeResolver {
-                        val originalSize = originalResolver.size()
-                        val w = originalSize.width
-                        val h = originalSize.height
-                        val cappedW = if (w is coil.size.Dimension.Pixels && w.px in 1..MAX_IMAGE_DECODE_PX) {
-                            w
-                        } else {
-                            coil.size.Dimension.Pixels(MAX_IMAGE_DECODE_PX)
-                        }
-                        val cappedH = if (h is coil.size.Dimension.Pixels && h.px in 1..MAX_IMAGE_DECODE_PX) {
-                            h
-                        } else {
-                            coil.size.Dimension.Pixels(MAX_IMAGE_DECODE_PX)
-                        }
-                        coil.size.Size(cappedW, cappedH)
-                    }
-                    val cappedReq = req.newBuilder()
-                        .size(cappedResolver)
-                        .build()
-                    chain.proceed(cappedReq)
-                })
-            }
+
             .memoryCache {
                 MemoryCache.Builder(this)
                     .maxSizeBytes(24 * 1024 * 1024)
