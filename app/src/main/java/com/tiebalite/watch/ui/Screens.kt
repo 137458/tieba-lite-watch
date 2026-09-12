@@ -113,6 +113,37 @@ fun HomeScreen(
                 }
             }
         }
+        item("navigation_settings") {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clip(TiebaShapes.Pill)
+                    .background(TiebaColors.SurfaceCardGradient)
+                    .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.Pill)
+                    .wearBounceClick(onClick = onSettings)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(TiebaShapes.Pill)
+                            .background(if (isLoggedIn) TiebaColors.AccentMint else TiebaColors.TextMuted)
+                    )
+                    Text(
+                        text = "⚙ 设置与配网",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TiebaColors.TextPrimary
+                    )
+                }
+            }
+        }
 
         if (!isLoggedIn) {
             item("onboarding") {
@@ -962,16 +993,13 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
     val crownInverted = LocalCrownInverted.current
     val focusRequester = remember { FocusRequester() }
     val density = androidx.compose.ui.platform.LocalDensity.current.density
-    val rotaryPixelAccumulator = remember(context, view, density) {
+    val rotaryAccumulator = remember(context, view, density) {
         RotaryAccumulator(RotaryAccumulator.DEFAULT_THRESHOLD * density) { RotaryHapticManager.performScrollTick(context, view) }
     }
-    val rotaryDetentAccumulator = remember(context, view) {
-        RotaryAccumulator(0.8f) { RotaryHapticManager.performScrollTick(context, view) }
-    }
 
-    // 统一缩放与震动派发逻辑，避免 RotaryBus 与 onRotaryScrollEvent 重复代码
-    fun applyZoomDelta(delta: Float, accumulator: RotaryAccumulator): Boolean {
-        val effectiveDelta = if (crownInverted) -delta else delta
+    // 统一缩放与震动派发逻辑，全面对齐全局标准震动参数与防抖门限
+    fun applyZoomDelta(pixelDelta: Float): Boolean {
+        val effectiveDelta = if (crownInverted) -pixelDelta else pixelDelta
         if (abs(effectiveDelta) > 0.001f) {
             val oldScale = scale
             val newScale = CrownScrollHelper.calculateRotaryZoom(scale, effectiveDelta)
@@ -981,7 +1009,7 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                     offsetX = 0f
                     offsetY = 0f
                 }
-                accumulator.onDelta(effectiveDelta)
+                rotaryAccumulator.onDelta(effectiveDelta)
                 if ((newScale == 1f && oldScale > 1f) || (newScale == 4f && oldScale < 4f)) {
                     RotaryHapticManager.performBoundaryFeedback(context, view)
                 }
@@ -1021,8 +1049,9 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
         if (!isActiveScreen) {
             return@DisposableEffect onDispose {}
         }
-        val unregister = com.tiebalite.watch.haptics.RotaryBus.register { delta ->
-            applyZoomDelta(delta, rotaryDetentAccumulator)
+        val unregister = com.tiebalite.watch.haptics.RotaryBus.register { rawDelta ->
+            val pixelDelta = CrownScrollHelper.scaleDeltaToPixels(context, rawDelta)
+            applyZoomDelta(pixelDelta)
         }
         onDispose {
             unregister()
@@ -1036,7 +1065,7 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
             .focusRequester(focusRequester)
             .focusable()
             .onRotaryScrollEvent { event ->
-                applyZoomDelta(event.verticalScrollPixels, rotaryPixelAccumulator)
+                applyZoomDelta(event.verticalScrollPixels)
             }
             .pointerInput(originalUrl) {
                 // 手势优先级状态机：全屏图片缩放预览组件与 SwipeToDismissBox 手势冲突隔离

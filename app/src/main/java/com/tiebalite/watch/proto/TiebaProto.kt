@@ -237,6 +237,9 @@ object TiebaProto {
     }
 
     fun normalizeMediaUrl(url: String): String {
+        if (url.startsWith("//")) {
+            return "https:$url"
+        }
         if (url.startsWith("http://", ignoreCase = true)) {
             return "https://" + url.substring(7)
         }
@@ -245,7 +248,7 @@ object TiebaProto {
 
     /**
      * 将百度贴吧缩略图/CDN 大图链接转换为官方未压缩原图标准路径
-     * 贴吧原图统一分发节点：https://tiebapic.baidu.com/forum/pic/item/<pic_id.ext>
+     * 贴吧原图统一分发节点：https://imgsrc.baidu.com/forum/pic/item/<pic_id.ext>
      */
     fun toOriginalImageUrl(url: String): String {
         if (url.isBlank()) return url
@@ -253,8 +256,8 @@ object TiebaProto {
         val isBaidu = safe.contains("baidu.com", ignoreCase = true) || safe.contains("bdstatic.com", ignoreCase = true)
         if (!isBaidu) return safe
 
-        // 若已经是贴吧原图标准路径，直接返回
-        if (safe.contains("/forum/pic/item/", ignoreCase = true)) {
+        // 若已经是贴吧原图标准路径且为稳定分发节点，直接返回
+        if (safe.contains("imgsrc.baidu.com/forum/pic/item/", ignoreCase = true)) {
             return safe
         }
 
@@ -265,7 +268,7 @@ object TiebaProto {
             val fileName = safe.substring(lastSlash + 1).substringBefore('?')
             val isPicFileName = fileName.matches(Regex("""[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|gif|webp|bmp)""", RegexOption.IGNORE_CASE))
             if (isPicFileName && (isForumImage || fileName.length >= 24)) {
-                return "https://tiebapic.baidu.com/forum/pic/item/$fileName"
+                return "https://imgsrc.baidu.com/forum/pic/item/$fileName"
             }
         }
         return safe
