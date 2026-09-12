@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.tiebalite.watch.util.QrCode
 
 class BdussHttpServerTest {
     @Test

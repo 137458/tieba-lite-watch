@@ -20,7 +20,6 @@ class TiebaWatchApplication : Application(), ImageLoaderFactory {
                 val request = original.newBuilder()
                     .header("Referer", "https://tieba.baidu.com/")
                     .header("User-Agent", "bdtb for Android 12.64.1.1")
-                    .header("Accept", "image/webp,image/avif,image/*,*/*;q=0.8")
                     .build()
                 chain.proceed(request)
             }
@@ -29,11 +28,28 @@ class TiebaWatchApplication : Application(), ImageLoaderFactory {
         return ImageLoader.Builder(this)
             .okHttpClient(imageOkHttpClient)
             .components {
-                // 全局单图最大采样/解码尺寸硬限制为 466px（对齐 OPPO Watch X2 466x466 AMOLED 屏幕），防止爆内存
+                // 全局单图最大采样/解码尺寸上限封顶为 466px，仅限制超大原图，不拉伸小尺寸图标
                 add(Interceptor { chain ->
                     val req = chain.request
+                    val originalResolver = req.sizeResolver
+                    val cappedResolver = coil.size.SizeResolver {
+                        val originalSize = originalResolver.size()
+                        val w = originalSize.width
+                        val h = originalSize.height
+                        val cappedW = if (w is coil.size.Dimension.Pixels && w.px in 1..MAX_IMAGE_DECODE_PX) {
+                            w
+                        } else {
+                            coil.size.Dimension.Pixels(MAX_IMAGE_DECODE_PX)
+                        }
+                        val cappedH = if (h is coil.size.Dimension.Pixels && h.px in 1..MAX_IMAGE_DECODE_PX) {
+                            h
+                        } else {
+                            coil.size.Dimension.Pixels(MAX_IMAGE_DECODE_PX)
+                        }
+                        coil.size.Size(cappedW, cappedH)
+                    }
                     val cappedReq = req.newBuilder()
-                        .size(MAX_IMAGE_DECODE_PX, MAX_IMAGE_DECODE_PX)
+                        .size(cappedResolver)
                         .build()
                     chain.proceed(cappedReq)
                 })

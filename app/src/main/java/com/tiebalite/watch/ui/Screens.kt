@@ -620,6 +620,7 @@ fun ThreadScreen(vm: MainViewModel, tid: Long, onFloor: (Long) -> Unit, onImage:
                         post = post,
                         fontSize = fontSize,
                         contentOverride = chunks.firstOrNull(),
+                        chunkConfig = ChunkConfig.Single,
                         onFloor = onFloor,
                         onImage = onImage
                     )
@@ -631,10 +632,7 @@ fun ThreadScreen(vm: MainViewModel, tid: Long, onFloor: (Long) -> Unit, onImage:
                         post = post,
                         fontSize = fontSize,
                         contentOverride = chunks[0],
-                        chunkIndex = 0,
-                        totalChunks = chunks.size,
-                        showAuthorHeader = true,
-                        showMediaAndFooter = false,
+                        chunkConfig = ChunkConfig(index = 0, total = chunks.size, showAuthorHeader = true, showMediaAndFooter = false),
                         onFloor = onFloor,
                         onImage = onImage
                     )
@@ -646,10 +644,7 @@ fun ThreadScreen(vm: MainViewModel, tid: Long, onFloor: (Long) -> Unit, onImage:
                             post = post,
                             fontSize = fontSize,
                             contentOverride = chunks[i],
-                            chunkIndex = i,
-                            totalChunks = chunks.size,
-                            showAuthorHeader = false,
-                            showMediaAndFooter = false,
+                            chunkConfig = ChunkConfig(index = i, total = chunks.size, showAuthorHeader = false, showMediaAndFooter = false),
                             onFloor = onFloor,
                             onImage = onImage
                         )
@@ -662,10 +657,7 @@ fun ThreadScreen(vm: MainViewModel, tid: Long, onFloor: (Long) -> Unit, onImage:
                         post = post,
                         fontSize = fontSize,
                         contentOverride = chunks[lastIdx],
-                        chunkIndex = lastIdx,
-                        totalChunks = chunks.size,
-                        showAuthorHeader = false,
-                        showMediaAndFooter = true,
+                        chunkConfig = ChunkConfig(index = lastIdx, total = chunks.size, showAuthorHeader = false, showMediaAndFooter = true),
                         onFloor = onFloor,
                         onImage = onImage
                     )
@@ -718,15 +710,28 @@ fun FloorScreen(vm: MainViewModel, tid: Long, pid: Long) {
     }
 }
 
+/**
+ * 长贴正文切片分块配置，消除参数泥团
+ */
+data class ChunkConfig(
+    val index: Int = 0,
+    val total: Int = 1,
+    val showAuthorHeader: Boolean = true,
+    val showMediaAndFooter: Boolean = true
+) {
+    val isSingle: Boolean get() = total <= 1
+
+    companion object {
+        val Single = ChunkConfig()
+    }
+}
+
 @Composable
 private fun PostCard(
     post: Post,
     fontSize: Int,
     contentOverride: String? = null,
-    chunkIndex: Int = 0,
-    totalChunks: Int = 1,
-    showAuthorHeader: Boolean = true,
-    showMediaAndFooter: Boolean = true,
+    chunkConfig: ChunkConfig = ChunkConfig.Single,
     onFloor: (Long) -> Unit,
     onImage: (String) -> Unit
 ) {
@@ -746,7 +751,7 @@ private fun PostCard(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // 楼层头部：楼主专属高光与作者信息
-        if (showAuthorHeader) {
+        if (chunkConfig.showAuthorHeader) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -783,7 +788,7 @@ private fun PostCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                if (totalChunks > 1) {
+                if (!chunkConfig.isSingle) {
                     Box(
                         modifier = Modifier
                             .clip(TiebaShapes.Badge)
@@ -791,7 +796,7 @@ private fun PostCard(
                             .border(0.6.dp, TiebaColors.RimLightBorder, TiebaShapes.Badge)
                             .padding(horizontal = 5.dp, vertical = 1.5.dp)
                     ) {
-                        Text("${chunkIndex + 1}/$totalChunks", fontSize = 9.5.sp, color = TiebaColors.TextMuted)
+                        Text("${chunkConfig.index + 1}/${chunkConfig.total}", fontSize = 9.5.sp, color = TiebaColors.TextMuted)
                     }
                 }
             }
@@ -814,7 +819,7 @@ private fun PostCard(
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = if (isOp) "正文续 · ${chunkIndex + 1}/$totalChunks" else "${post.floor}楼续 · ${chunkIndex + 1}/$totalChunks",
+                        text = if (isOp) "正文续 · ${chunkConfig.index + 1}/${chunkConfig.total}" else "${post.floor}楼续 · ${chunkConfig.index + 1}/${chunkConfig.total}",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Medium,
                         color = if (isOp) TiebaColors.Primary else TiebaColors.TextMuted
@@ -842,7 +847,7 @@ private fun PostCard(
             )
         }
 
-        if (showMediaAndFooter) {
+        if (chunkConfig.showMediaAndFooter) {
             // 媒体内容
             val media = post.media.firstOrNull() ?: post.videoCover.takeIf { it.isNotBlank() }?.let { Media(it, type = MediaType.VIDEO) }
             if (media != null) {
@@ -973,11 +978,34 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
     val isActiveScreen = LocalIsActiveScreen.current
     val crownInverted = LocalCrownInverted.current
     val focusRequester = remember { FocusRequester() }
-    val rotaryPixelAccumulator = remember(context, view) {
-        RotaryAccumulator(28f) { RotaryHapticManager.performScrollTick(context, view) }
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    val rotaryPixelAccumulator = remember(context, view, density) {
+        RotaryAccumulator(28f * density) { RotaryHapticManager.performScrollTick(context, view) }
     }
     val rotaryDetentAccumulator = remember(context, view) {
         RotaryAccumulator(0.8f) { RotaryHapticManager.performScrollTick(context, view) }
+    }
+
+    // 统一缩放与震动派发逻辑，避免 RotaryBus 与 onRotaryScrollEvent 重复代码
+    fun applyZoomDelta(delta: Float, accumulator: RotaryAccumulator): Boolean {
+        val effectiveDelta = if (crownInverted) -delta else delta
+        if (abs(effectiveDelta) > 0.001f) {
+            val oldScale = scale
+            val newScale = CrownScrollHelper.calculateRotaryZoom(scale, effectiveDelta)
+            if (newScale != oldScale) {
+                scale = newScale
+                if (newScale <= 1f) {
+                    offsetX = 0f
+                    offsetY = 0f
+                }
+                accumulator.onDelta(effectiveDelta)
+                if ((newScale == 1f && oldScale > 1f) || (newScale == 4f && oldScale < 4f)) {
+                    RotaryHapticManager.performBoundaryFeedback(context, view)
+                }
+            }
+            return true
+        }
+        return false
     }
 
     // 内存硬约束：全局单图最大采样/解码尺寸限制为 466px（对齐手表 466x466 屏幕）
@@ -1011,23 +1039,7 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
             return@DisposableEffect onDispose {}
         }
         val unregister = com.tiebalite.watch.haptics.RotaryBus.register { delta ->
-            val effectiveDelta = if (crownInverted) -delta else delta
-            if (abs(effectiveDelta) > 0.001f) {
-                val oldScale = scale
-                val newScale = CrownScrollHelper.calculateRotaryZoom(scale, effectiveDelta)
-                if (newScale != oldScale) {
-                    scale = newScale
-                    if (newScale <= 1f) {
-                        offsetX = 0f
-                        offsetY = 0f
-                    }
-                    rotaryDetentAccumulator.onDelta(effectiveDelta)
-                    if ((newScale == 1f && oldScale > 1f) || (newScale == 4f && oldScale < 4f)) {
-                        RotaryHapticManager.performBoundaryFeedback(context, view)
-                    }
-                }
-                true
-            } else false
+            applyZoomDelta(delta, rotaryDetentAccumulator)
         }
         onDispose {
             unregister()
@@ -1041,44 +1053,7 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
             .focusRequester(focusRequester)
             .focusable()
             .onRotaryScrollEvent { event ->
-                val rawPixels = event.verticalScrollPixels
-                val pixels = if (crownInverted) -rawPixels else rawPixels
-                if (abs(pixels) > 0.01f) {
-                    val oldScale = scale
-                    val newScale = CrownScrollHelper.calculateRotaryZoom(scale, pixels)
-                    if (newScale != oldScale) {
-                        scale = newScale
-                        if (newScale <= 1f) {
-                            offsetX = 0f
-                            offsetY = 0f
-                        }
-                        rotaryPixelAccumulator.onDelta(pixels)
-                        if ((newScale == 1f && oldScale > 1f) || (newScale == 4f && oldScale < 4f)) {
-                            RotaryHapticManager.performBoundaryFeedback(context, view)
-                        }
-                    }
-                    true
-                } else false
-            }
-            .pointerInput(originalUrl) {
-                detectTapGestures(
-                    onTap = {
-                        if (scale <= 1.05f) {
-                            onBack()
-                        }
-                    },
-                    onDoubleTap = {
-                        if (scale > 1.1f) {
-                            scale = 1f
-                            offsetX = 0f
-                            offsetY = 0f
-                            RotaryHapticManager.performBoundaryFeedback(context, view)
-                        } else {
-                            scale = 2.5f
-                            RotaryHapticManager.performScrollTick(context, view)
-                        }
-                    }
-                )
+                applyZoomDelta(event.verticalScrollPixels, rotaryPixelAccumulator)
             }
             .pointerInput(originalUrl) {
                 // 手势优先级状态机：全屏图片缩放预览组件与 SwipeToDismissBox 手势冲突隔离
@@ -1091,8 +1066,8 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                     val edgeThreshold = size.width * 0.18f
                     val isEdgeStart = startX <= edgeThreshold
 
-                    // 放大状态下立即消费 DOWN 事件，禁止向外冒泡给系统返回手势
-                    if (scale > 1.005f) {
+                    // 放大状态（scale > 1.0f）立即消费 DOWN 事件，严密杜绝向外冒泡给系统返回手势
+                    if (scale > 1.0001f) {
                         down.consume()
                     }
 
@@ -1112,7 +1087,7 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                             offsetX = (offsetX + pan.x).coerceIn(-maxX, maxX)
                             offsetY = (offsetY + pan.y).coerceIn(-maxY, maxY)
                             event.changes.forEach { it.consume() }
-                        } else if (scale > 1.005f) {
+                        } else if (scale > 1.0001f) {
                             // 放大状态（scale > 1.0f）：执行单指拖动平移（Pan），必须完全消费事件，禁止向外冒泡
                             val pan = event.calculatePan()
                             val maxX = (size.width * (scale - 1f) / 2f).coerceAtLeast(0f)
@@ -1145,7 +1120,7 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
     ) {
         AsyncImage(
             model = request,
-            contentDescription = "全屏图片，表冠或双指缩放，双击缩放或复位",
+            contentDescription = "全屏图片，表冠或双指缩放",
             contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize().graphicsLayer {
                 scaleX = scale
@@ -1178,30 +1153,54 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
             Text("←", fontSize = 15.sp, color = TiebaColors.TextPrimary, fontWeight = FontWeight.Bold)
         }
 
-        // 缩放状态浮动胶囊（仅在已放大时显示，点击可直接复位 1.0x）
-        if (scale > 1.05f) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 22.dp)
-                    .clip(TiebaShapes.Pill)
-                    .background(Color(0xD912151D))
-                    .border(0.8.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Pill)
-                    .wearBounceClick {
-                        scale = 1f
-                        offsetX = 0f
-                        offsetY = 0f
-                        RotaryHapticManager.performBoundaryFeedback(context, view)
-                    }
-                    .padding(horizontal = 12.dp, vertical = 5.dp)
-            ) {
-                Text(
-                    text = "${String.format(java.util.Locale.US, "%.1f", scale)}x · 点击复位",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = TiebaColors.Primary
-                )
+        // 缩放状态浮动胶囊（隔离 scale 读取与 String.format 重组开销）
+        ZoomStatusPill(
+            scaleProvider = { scale },
+            onReset = {
+                scale = 1f
+                offsetX = 0f
+                offsetY = 0f
+                RotaryHapticManager.performBoundaryFeedback(context, view)
+            },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
+    }
+}
+
+/**
+ * 缩放浮动状态指示胶囊
+ * 隔离 scale 状态高频变化导致的父级 ImageViewerScreen 重组开销
+ */
+@Composable
+private fun ZoomStatusPill(
+    scaleProvider: () -> Float,
+    onReset: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isZoomed by remember {
+        derivedStateOf { scaleProvider() > 1.05f }
+    }
+    if (isZoomed) {
+        val scaleText by remember {
+            derivedStateOf {
+                String.format(java.util.Locale.US, "%.1fx · 点击复位", scaleProvider())
             }
+        }
+        Box(
+            modifier = modifier
+                .padding(bottom = 22.dp)
+                .clip(TiebaShapes.Pill)
+                .background(Color(0xD912151D))
+                .border(0.8.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Pill)
+                .wearBounceClick(onClick = onReset)
+                .padding(horizontal = 12.dp, vertical = 5.dp)
+        ) {
+            Text(
+                text = scaleText,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = TiebaColors.Primary
+            )
         }
     }
 }

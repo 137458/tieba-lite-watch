@@ -1,5 +1,37 @@
 package com.tiebalite.watch.ui
 
+/**
+ * 确保分割点不处于 UTF-16 代理对（Surrogate Pair，如 Emoji）中间
+ */
+internal fun adjustForSurrogatePair(text: CharSequence, splitIndex: Int): Int {
+    if (splitIndex in 1 until text.length &&
+        Character.isHighSurrogate(text[splitIndex - 1]) &&
+        Character.isLowSurrogate(text[splitIndex])
+    ) {
+        return splitIndex - 1
+    }
+    return splitIndex
+}
+
+/**
+ * 在 [fromIndex] 逆向回退至 [toIndex] 区间内寻找符合 [delimiters] 标点的安全断句位置
+ */
+internal fun findSafeSplitIndex(
+    text: CharSequence,
+    fromIndex: Int,
+    toIndex: Int,
+    delimiters: String
+): Int? {
+    val searchEnd = fromIndex.coerceAtMost(text.length - 1)
+    val searchStart = toIndex.coerceAtLeast(0)
+    for (i in searchEnd downTo searchStart) {
+        if (text[i] in delimiters) {
+            return i + 1
+        }
+    }
+    return null
+}
+
 /** Keeps lazy text measurements bounded without truncating content or splitting surrogate pairs. */
 internal fun readingBlocks(text: String, limit: Int = 180): List<String> {
     require(limit >= 2)
@@ -9,9 +41,9 @@ internal fun readingBlocks(text: String, limit: Int = 180): List<String> {
     while (start < text.length) {
         var end = (start + limit).coerceAtMost(text.length)
         if (end < text.length) {
-            val split = (end - 1 downTo start + limit / 2).firstOrNull { text[it] in "\n。！？； " }
-            if (split != null) end = split + 1
-            if (Character.isHighSurrogate(text[end - 1]) && Character.isLowSurrogate(text[end])) end--
+            val split = findSafeSplitIndex(text, end - 1, start + limit / 2, "\n。！？； ")
+            if (split != null) end = split
+            end = adjustForSurrogatePair(text, end)
         }
         blocks += text.substring(start, end)
         start = end
@@ -39,27 +71,14 @@ fun chunkPostContent(text: String, limit: Int = 360): List<String> {
     while (start < trimmed.length) {
         var end = (start + limit).coerceAtMost(trimmed.length)
         if (end < trimmed.length) {
-            // 优先级 1: 双换行段落或单换行
-            val newlineSplit = (end - 1 downTo start + limit / 2).firstOrNull { trimmed[it] == '\n' }
-            if (newlineSplit != null) {
-                end = newlineSplit + 1
-            } else {
-                // 优先级 2: 常见句末标点符号
-                val punctSplit = (end - 1 downTo start + limit / 2).firstOrNull { trimmed[it] in "。！？；!?;…" }
-                if (punctSplit != null) {
-                    end = punctSplit + 1
-                } else {
-                    // 优先级 3: 逗号或空格软断点
-                    val commaSplit = (end - 1 downTo (start + limit * 2 / 3)).firstOrNull { trimmed[it] in "，, 、 " }
-                    if (commaSplit != null) {
-                        end = commaSplit + 1
-                    }
-                }
+            // 优先级 1: 换行分段；优先级 2: 句末标点；优先级 3: 逗号与空格软断点
+            val split = findSafeSplitIndex(trimmed, end - 1, start + limit / 2, "\n")
+                ?: findSafeSplitIndex(trimmed, end - 1, start + limit / 2, "。！？；!?;…")
+                ?: findSafeSplitIndex(trimmed, end - 1, start + limit * 2 / 3, "，, 、 ")
+            if (split != null) {
+                end = split
             }
-            // 保护 UTF-16 代理对（Surrogate Pair），防止 Emoji 乱码或崩溃
-            if (Character.isHighSurrogate(trimmed[end - 1]) && Character.isLowSurrogate(trimmed[end])) {
-                end--
-            }
+            end = adjustForSurrogatePair(trimmed, end)
         }
         val chunk = trimmed.substring(start, end).trim()
         if (chunk.isNotEmpty()) {

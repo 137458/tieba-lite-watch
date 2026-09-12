@@ -1,4 +1,4 @@
-package com.tiebalite.watch.localserver
+package com.tiebalite.watch.util
 
 import kotlin.math.max
 
@@ -89,7 +89,7 @@ class QrCode private constructor(
         )
 
         private val ECC_CODEWORDS = arrayOf(
-            // LOW
+            // LOW (穿戴配网主流)
             intArrayOf(0, 7, 10, 15, 20, 26, 36, 40, 48, 60, 72),
             // MEDIUM
             intArrayOf(0, 10, 16, 26, 36, 48, 64, 72, 88, 110, 130),

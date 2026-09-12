@@ -28,6 +28,13 @@ object CrownScrollHelper {
     @Volatile
     private var accumulator = RotaryAccumulator(VIBRATION_THRESHOLD_PIXELS)
 
+    fun ensureAccumulatorDensity(context: Context?) {
+        val density = context?.resources?.displayMetrics?.density ?: 1f
+        if (density > 0.1f) {
+            accumulator.threshold = RotaryAccumulator.DEFAULT_THRESHOLD * density
+        }
+    }
+
     /**
      * 判断 MotionEvent 是否为表冠滚动事件
      */
@@ -90,6 +97,7 @@ object CrownScrollHelper {
         scrollState.dispatchRawDelta(-scrollPixels)
 
         // 对齐门限位移累加器，位移达到阈值即触发 1 次微振并清零，杜绝过密连续震颤
+        ensureAccumulatorDensity(context ?: view?.context)
         if (accumulator.onDelta(scrollPixels)) {
             RotaryHapticManager.performScrollTick(context, view)
         }
@@ -111,7 +119,10 @@ object CrownScrollHelper {
             rawOrPixelDelta.toInt()
         }
         listView.scrollListBy(scrollPixels)
-        RotaryHapticManager.performScrollTick(context, view)
+        ensureAccumulatorDensity(context ?: view?.context ?: listView.context)
+        if (accumulator.onDelta(scrollPixels.toFloat())) {
+            RotaryHapticManager.performScrollTick(context, view ?: listView)
+        }
     }
 
     /**
@@ -130,7 +141,10 @@ object CrownScrollHelper {
             rawOrPixelDelta.toInt()
         }
         scrollView.smoothScrollBy(0, scrollPixels)
-        RotaryHapticManager.performScrollTick(context, view)
+        ensureAccumulatorDensity(context ?: view?.context ?: scrollView.context)
+        if (accumulator.onDelta(scrollPixels.toFloat())) {
+            RotaryHapticManager.performScrollTick(context, view ?: scrollView)
+        }
     }
 
     /**

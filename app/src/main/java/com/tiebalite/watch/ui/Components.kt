@@ -586,7 +586,7 @@ fun QrCodeImage(
     val qr = remember(content) {
         if (content.isNotBlank() && content.startsWith("http")) {
             runCatching {
-                com.tiebalite.watch.localserver.QrCode.encodeText(content, com.tiebalite.watch.localserver.QrCode.Ecc.LOW)
+                com.tiebalite.watch.util.QrCode.encodeText(content, com.tiebalite.watch.util.QrCode.Ecc.LOW)
             }.getOrNull()
         } else null
     }
