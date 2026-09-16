@@ -80,7 +80,7 @@ class MainActivity : ComponentActivity() {
                             backStack.removeAt(backStack.lastIndex)
                         }
                     },
-                    modifier = Modifier.fillMaxSize().background(Color.Black),
+                    modifier = Modifier.fillMaxSize(),
                     hasBackground = backStack.size > 1,
                     backgroundKey = if (backStack.size > 1) backStack[backStack.size - 2] else "base",
                     contentKey = currentScreen,

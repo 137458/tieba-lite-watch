@@ -24,6 +24,8 @@ import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -101,7 +103,6 @@ fun RotaryScalingLazyColumn(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(TiebaColors.Background)
             .pointerInput(inertialScroller) {
                 awaitPointerEventScope {
                     while (true) {
@@ -128,7 +129,7 @@ fun RotaryScalingLazyColumn(
             contentPadding = PaddingValues(start = safeInset, end = safeInset, top = maxHeight * 0.20f, bottom = maxHeight * 0.30f),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            scalingParams = ScalingLazyColumnDefaults.scalingParams(edgeScale = 1f, edgeAlpha = 1f),
+            scalingParams = ScalingLazyColumnDefaults.scalingParams(edgeScale = 0.88f, edgeAlpha = 0.85f),
             autoCentering = null,
             content = content,
         )
@@ -262,7 +263,9 @@ fun ReadingNote(text: String) {
 fun LoadingItem() {
     Box(Modifier.fillMaxWidth().height(52.dp), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier
+                .size(22.dp)
+                .semantics { contentDescription = "正在加载" },
             strokeWidth = 2.dp,
             indicatorColor = TiebaColors.Primary
         )
@@ -452,12 +455,13 @@ fun BackToTopChip(
 ) {
     Box(
         modifier = modifier
-            .defaultMinSize(minHeight = 40.dp)
+            .defaultMinSize(minHeight = 48.dp)
             .clip(TiebaShapes.Pill)
             .background(TiebaColors.SurfaceCardElevated)
             .border(0.8.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Pill)
             .wearBounceClick(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 8.dp),
+            .semantics(mergeDescendants = true) { contentDescription = "回到顶部" }
+            .padding(horizontal = 18.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Text("↑ 回到顶部", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = TiebaColors.Primary)

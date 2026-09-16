@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Wear OS / Material Design 最小触控热区 -->
+    <dimen name="min_touch_target_size">48dp</dimen>
+    <dimen name="wear_pill_min_height">48dp</dimen>
+
+    <!-- 4dp/8dp 网格基础间距 -->
+    <dimen name="spacing_2">2dp</dimen>
+    <dimen name="spacing_4">4dp</dimen>
+    <dimen name="spacing_8">8dp</dimen>
+    <dimen name="spacing_12">12dp</dimen>
+    <dimen name="spacing_16">16dp</dimen>
+</resources>

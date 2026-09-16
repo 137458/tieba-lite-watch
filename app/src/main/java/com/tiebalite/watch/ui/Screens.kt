@@ -24,6 +24,8 @@ import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,6 +93,7 @@ fun HomeScreen(
                     .background(TiebaColors.SurfaceCardGradient)
                     .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.Pill)
                     .wearBounceClick(onClick = onForums)
+                    .semantics(mergeDescendants = true) { contentDescription = "关注的贴吧" }
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -122,6 +125,9 @@ fun HomeScreen(
                     .background(TiebaColors.SurfaceCardGradient)
                     .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.Pill)
                     .wearBounceClick(onClick = onSettings)
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = if (isLoggedIn) "设置与配网，账号已连接" else "设置与配网，账号未连接"
+                    }
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -351,7 +357,7 @@ fun SettingsScreen(vm: MainViewModel) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .defaultMinSize(minHeight = 44.dp)
+                                .defaultMinSize(minHeight = 48.dp)
                                 .clip(TiebaShapes.Pill)
                                 .background(TiebaColors.PrimaryContainer)
                                 .border(0.8.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Pill)
@@ -364,7 +370,7 @@ fun SettingsScreen(vm: MainViewModel) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .defaultMinSize(minHeight = 44.dp)
+                                .defaultMinSize(minHeight = 48.dp)
                                 .clip(TiebaShapes.Pill)
                                 .background(TiebaColors.AccentRoseContainer)
                                 .border(0.8.dp, TiebaColors.RoseRimLightBorder, TiebaShapes.Pill)
@@ -400,7 +406,7 @@ fun SettingsScreen(vm: MainViewModel) {
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(40.dp)
+                                .defaultMinSize(minHeight = 48.dp)
                                 .clip(TiebaShapes.Pill)
                                 .background(if (selected) TiebaColors.PrimaryContainer else TiebaColors.SurfaceCardSecondary)
                                 .border(
@@ -408,14 +414,17 @@ fun SettingsScreen(vm: MainViewModel) {
                                     if (selected) TiebaColors.PrimaryRimLightBorder else TiebaColors.RimLightBorder,
                                     TiebaShapes.Pill
                                 )
-                                .wearBounceClick { vm.setFontSize(size) },
+                                .wearBounceClick { vm.setFontSize(size) }
+                                .padding(horizontal = 4.dp, vertical = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = label,
                                 fontSize = 11.5.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (selected) TiebaColors.Primary else TiebaColors.TextMuted
+                                color = if (selected) TiebaColors.Primary else TiebaColors.TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -444,7 +453,7 @@ fun SettingsScreen(vm: MainViewModel) {
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(40.dp)
+                                .defaultMinSize(minHeight = 48.dp)
                                 .clip(TiebaShapes.Pill)
                                 .background(if (selected) TiebaColors.PrimaryContainer else TiebaColors.SurfaceCardSecondary)
                                 .border(
@@ -455,14 +464,17 @@ fun SettingsScreen(vm: MainViewModel) {
                                 .wearBounceClick {
                                     vm.setCrownInverted(inverted)
                                     RotaryHapticManager.performScrollTick(null, null)
-                                },
+                                }
+                                .padding(horizontal = 4.dp, vertical = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = label,
                                 fontSize = 11.5.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (selected) TiebaColors.Primary else TiebaColors.TextMuted
+                                color = if (selected) TiebaColors.Primary else TiebaColors.TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -616,8 +628,11 @@ fun ThreadScreen(vm: MainViewModel, tid: Long, onFloor: (Long) -> Unit, onImage:
     LaunchedEffect(tid, credentials.bduss, credentials.stoken) { vm.loadThread(tid) }
     val page = (state as? LoadState.Ready)?.value
     val posts = remember(page) { validItems(page?.posts.orEmpty()) { it.id } }
+    val chunkCache = remember { mutableMapOf<Long, List<String>>() }
     val chunkedPosts = remember(posts) {
-        posts.map { post -> post to chunkPostContent(post.content, limit = 360) }
+        posts.map { post ->
+            post to chunkCache.getOrPut(post.id) { chunkPostContent(post.content, limit = 360) }
+        }
     }
 
     RotaryScalingLazyColumn(state = listState) {
@@ -877,12 +892,13 @@ private fun PostCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .defaultMinSize(minHeight = 44.dp)
+                        .defaultMinSize(minHeight = 48.dp)
                         .clip(TiebaShapes.Pill)
                         .background(TiebaColors.SurfaceInteractive)
                         .border(0.6.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Pill)
                         .wearBounceClick { onFloor(post.id) }
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                        .semantics(mergeDescendants = true) { contentDescription = "查看 $replyCount 条楼中楼回复" }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -1144,7 +1160,9 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
 
         if (isLoading) {
             CircularProgressIndicator(
-                modifier = Modifier.size(26.dp),
+                modifier = Modifier
+                    .size(26.dp)
+                    .semantics { contentDescription = "正在加载图片" },
                 strokeWidth = 2.dp,
                 indicatorColor = TiebaColors.Primary
             )
@@ -1191,7 +1209,7 @@ private fun ZoomStatusPill(
     Box(
         modifier = modifier
             .padding(bottom = 22.dp)
-            .defaultMinSize(minHeight = 40.dp)
+            .defaultMinSize(minHeight = 48.dp)
             .clip(TiebaShapes.Pill)
             .background(Color(0xD912151D))
             .border(
@@ -1200,7 +1218,10 @@ private fun ZoomStatusPill(
                 TiebaShapes.Pill
             )
             .wearBounceClick(onClick = if (isZoomed) onReset else onBack)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .semantics(mergeDescendants = true) {
+                contentDescription = if (isZoomed) "点击复位图片" else "返回上一页"
+            }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
