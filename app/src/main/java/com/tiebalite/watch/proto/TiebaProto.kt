@@ -287,18 +287,53 @@ object TiebaProto {
     }
 
     private data class Content(val text: String, val media: Media?, val videoCover: String)
+    /**
+     * 表情块字段观测探针（诊断用）：type 2/11 内容块解码时上报全部字段，
+     * 真机用 adb logcat -s TiebaEmoji 抓取，确认表情名与 CDN 地址的实际字段布局后再定渲染方案。
+     */
+    internal var emojiPieceProbe: ((String) -> Unit)? = null
+
+    private fun probeEmojiPiece(
+        type: Long, text: String, link: String, cover: String, small: String,
+        big: String, original: String, size: String, unknown: String
+    ) {
+        val line = "type=$type text=[$text] link=[$link] cover=[$cover] small=[$small] " +
+            "big=[$big] original=[$original] size=[$size] unknown=[$unknown]"
+        emojiPieceProbe?.invoke(line)
+        try {
+            android.util.Log.d("TiebaEmoji", line)
+        } catch (_: Throwable) {
+            // JVM 单测环境无 android.util.Log，忽略
+        }
+    }
+
     private fun decodeContent(reader: ProtoReader): Content {
         var type = 0L; var text = ""; var link = ""; var cover = ""; var small = ""; var big = ""; var original = ""; var size = ""
+        val unknownFields = StringBuilder()
         while (!reader.isEnd()) {
             val tag = reader.tag()
             when (tag.field) {
                 1 -> type = reader.varint(); 2 -> text = reader.string(); 3 -> link = reader.string(); 4 -> cover = reader.string()
                 5 -> size = reader.string(); 8 -> small = reader.string(); 9 -> big = reader.string(); 25 -> original = reader.string()
-                else -> reader.skip(tag.wireType)
+                else -> when (tag.wireType) {
+                    0 -> unknownFields.append("f${tag.field}=${reader.varint()} ")
+                    2 -> {
+                        val raw = reader.messageBytes()
+                        val printable = raw.toString(Charsets.UTF_8)
+                            .takeIf { s -> s.isNotEmpty() && s.none { it.isISOControl() && it != '\n' } }
+                            ?.take(80)
+                        unknownFields.append("f${tag.field}=")
+                            .append(printable ?: "${raw.size}B").append(' ')
+                    }
+                    else -> reader.skip(tag.wireType)
+                }
             }
         }
         val dimensions = size.split(',').mapNotNull(String::toIntOrNull)
         val width = dimensions.getOrElse(0) { 0 }; val height = dimensions.getOrElse(1) { 0 }
+        if (type == 2L || type == 11L || text.contains("#(")) {
+            probeEmojiPiece(type, text, link, cover, small, big, original, size, unknownFields.toString().trim())
+        }
         return when (type) {
             3L, 20L -> {
                 val candidate = original.ifBlank { big.ifBlank { small } }

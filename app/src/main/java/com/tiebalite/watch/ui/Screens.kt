@@ -1,17 +1,34 @@
 package com.tiebalite.watch.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,7 +53,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
-import androidx.wear.compose.material.*
+import androidx.wear.compose.material.Chip
+import androidx.wear.compose.material.ChipDefaults
+import androidx.wear.compose.material.CircularProgressIndicator
+import androidx.wear.compose.material.SelectableChip
+import androidx.wear.compose.material.Switch
+import androidx.wear.compose.material.Text
+import androidx.wear.compose.material.ToggleChip
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.tiebalite.watch.LoadState
@@ -85,70 +108,23 @@ fun HomeScreen(
     RotaryScalingLazyColumn(state = listState) {
         item("title") { PageTitle("贴吧轻腕", "腕上阅读 · 为你推荐") }
         item("navigation_forums") {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp)
-                    .clip(TiebaShapes.Pill)
-                    .background(TiebaColors.SurfaceCardGradient)
-                    .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.Pill)
-                    .wearBounceClick(onClick = onForums)
-                    .semantics(mergeDescendants = true) { contentDescription = "关注的贴吧" }
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(TiebaShapes.Pill)
-                            .background(TiebaColors.Primary)
-                    )
-                    Text(
-                        text = "★ 关注的贴吧",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TiebaColors.TextPrimary
-                    )
-                }
-            }
+            ActionChip(
+                label = "关注的贴吧",
+                onClick = onForums,
+                accent = true,
+                modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "关注的贴吧" }
+            )
         }
         item("navigation_settings") {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp)
-                    .clip(TiebaShapes.Pill)
-                    .background(TiebaColors.SurfaceCardGradient)
-                    .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.Pill)
-                    .wearBounceClick(onClick = onSettings)
-                    .semantics(mergeDescendants = true) {
-                        contentDescription = if (isLoggedIn) "设置与配网，账号已连接" else "设置与配网，账号未连接"
-                    }
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(TiebaShapes.Pill)
-                            .background(if (isLoggedIn) TiebaColors.AccentMint else TiebaColors.TextMuted)
-                    )
-                    Text(
-                        text = "⚙ 设置与配网",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TiebaColors.TextPrimary
-                    )
+            ActionChip(
+                label = "设置与配网",
+                onClick = onSettings,
+                secondary = if (isLoggedIn) "账号已连接" else "未登录",
+                accent = true,
+                modifier = Modifier.semantics(mergeDescendants = true) {
+                    contentDescription = if (isLoggedIn) "设置与配网，账号已连接" else "设置与配网，账号未连接"
                 }
-            }
+            )
         }
 
         if (!isLoggedIn) {
@@ -157,15 +133,14 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(TiebaShapes.Card)
-                        .background(TiebaColors.SurfaceCardGradient)
-                        .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.Card)
+                        .background(TiebaColors.SurfaceCard)
                         .padding(14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         text = "开启腕上贴吧",
-                        fontSize = 14.5.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = TiebaColors.TextPrimary
                     )
@@ -177,7 +152,7 @@ fun HomeScreen(
                         textAlign = TextAlign.Center
                     )
                     Spacer(Modifier.height(2.dp))
-                    ActionChip("连接账号", onSettings)
+                    ActionChip("连接账号", onSettings, accent = true)
                 }
             }
         } else {
@@ -186,7 +161,7 @@ fun HomeScreen(
                 item("empty") { ReadingNote("暂无推荐内容") }
                 item("settings") {
                     ActionChip(
-                        label = "⚙ 设置与配网",
+                        label = "设置与配网",
                         secondary = if (isLoggedIn) "账号已连接" else "待导入凭证",
                         onClick = onSettings
                     )
@@ -204,81 +179,12 @@ fun HomeScreen(
                 item("refresh") { ActionChip("换一批推荐", { vm.loadHome(refresh = true) }) }
                 item("settings") {
                     ActionChip(
-                        label = "⚙ 设置与配网",
+                        label = "设置与配网",
                         secondary = if (isLoggedIn) "账号已连接" else "待导入凭证",
                         onClick = onSettings
                     )
                 }
                 item("backToTop") { BackToTopChip { scope.launch { listState.animateScrollToItem(0) } } }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ForumItemCard(forum: Forum, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
-            .clip(TiebaShapes.SubCard)
-            .background(TiebaColors.SurfaceCardGradient)
-            .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.SubCard)
-            .wearBounceClick(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "${forum.name}吧",
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = TiebaColors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-            Spacer(Modifier.width(6.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(TiebaShapes.Badge)
-                        .background(TiebaColors.PrimaryContainer)
-                        .border(0.6.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Badge)
-                        .padding(horizontal = 5.dp, vertical = 1.5.dp)
-                ) {
-                    Text(
-                        text = "Lv.${forum.level}",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = TiebaColors.Primary
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(TiebaShapes.Badge)
-                        .background(if (forum.isSigned) TiebaColors.AccentMintContainer else TiebaColors.SurfaceHighlight)
-                        .border(
-                            0.6.dp,
-                            if (forum.isSigned) TiebaColors.MintRimLightBorder else TiebaColors.RimLightBorder,
-                            TiebaShapes.Badge
-                        )
-                        .padding(horizontal = 5.dp, vertical = 1.5.dp)
-                ) {
-                    Text(
-                        text = if (forum.isSigned) "已签到" else "未签到",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = if (forum.isSigned) TiebaColors.AccentMint else TiebaColors.TextMuted
-                    )
-                }
             }
         }
     }
@@ -292,11 +198,30 @@ fun ForumsScreen(vm: MainViewModel, onForum: (String) -> Unit) {
     val forums = remember(state) { (state as? LoadState.Ready)?.value.orEmpty().filter { it.name.isNotBlank() }.distinctBy { it.name } }
     RotaryScalingLazyColumn {
         item("title") { PageTitle("关注的贴吧", "我的社区") }
-        item("sign") { ActionChip("一键签到", vm::signAll) }
+        item("sign") { ActionChip("一键签到", vm::signAll, accent = true) }
         loadStatus(state, { vm.loadForums(true) }, skeletonCount = 4) { ForumItemCardSkeleton() }
         if (state is LoadState.Ready && forums.isEmpty()) item("empty") { ReadingNote("还没有关注的贴吧") }
         items(forums, key = { "forum:${it.name}" }) { forum ->
-            ForumItemCard(forum = forum, onClick = { onForum(forum.name) })
+            val tick = rememberHapticTick()
+            Chip(
+                onClick = { tick(); onForum(forum.name) },
+                modifier = Modifier.fillMaxWidth(),
+                colors = surfaceChipColors(),
+                label = {
+                    Text(
+                        text = "${forum.name}吧",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                secondaryLabel = {
+                    Text(
+                        text = "Lv.${forum.level} · ${if (forum.isSigned) "已签到" else "未签到"}",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            )
         }
         if (state is LoadState.Ready) item("refresh") { ActionChip("刷新列表", { vm.loadForums(true) }) }
     }
@@ -321,8 +246,7 @@ fun SettingsScreen(vm: MainViewModel) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(TiebaShapes.Card)
-                    .background(TiebaColors.SurfaceCardGradient)
-                    .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.Card)
+                    .background(TiebaColors.SurfaceCard)
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -334,157 +258,91 @@ fun SettingsScreen(vm: MainViewModel) {
                         modifier = Modifier
                             .size(7.dp)
                             .clip(TiebaShapes.Pill)
-                            .background(if (isLoggedIn) TiebaColors.AccentMint else TiebaColors.AccentAmber)
+                            .background(if (isLoggedIn) TiebaColors.AccentSuccess else TiebaColors.AccentWarning)
                     )
                     Text(
                         text = if (isLoggedIn) "账号状态 · 已连接" else "账号状态 · 未登录",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = TiebaColors.TextPrimary
+                        color = readableInk(TiebaColors.SurfaceCard)
                     )
                 }
                 Text(
                     text = if (isLoggedIn) "凭证有效，可浏览推荐与关注吧" else "请在同一 Wi-Fi 下通过局域网配网导入凭证",
                     fontSize = 11.5.sp,
                     lineHeight = 16.sp,
-                    color = TiebaColors.TextSecondary
+                    color = readableInk(TiebaColors.SurfaceCard, InkLevel.Secondary)
                 )
                 if (isLoggedIn) {
-                    Column(
+                    ActionChip("验证登录状态", { vm.verifyLogin() }, accent = true)
+                    val tick = rememberHapticTick()
+                    Chip(
+                        onClick = { tick(); vm.clearCredentials() },
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clip(TiebaShapes.Pill)
-                                .background(TiebaColors.PrimaryContainer)
-                                .border(0.8.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Pill)
-                                .wearBounceClick { vm.verifyLogin() }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("验证登录状态", fontSize = 12.5.sp, color = TiebaColors.Primary, fontWeight = FontWeight.SemiBold)
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clip(TiebaShapes.Pill)
-                                .background(TiebaColors.AccentRoseContainer)
-                                .border(0.8.dp, TiebaColors.RoseRimLightBorder, TiebaShapes.Pill)
-                                .wearBounceClick { vm.clearCredentials() }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("退出当前账号", fontSize = 12.5.sp, color = TiebaColors.AccentRose, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
+                        colors = ChipDefaults.chipColors(
+                            backgroundColor = TiebaColors.AccentDangerContainer,
+                            contentColor = TiebaColors.AccentDanger,
+                            secondaryContentColor = TiebaColors.AccentDanger,
+                            iconColor = TiebaColors.AccentDanger,
+                        ),
+                        label = { Text("退出当前账号", maxLines = 1) }
+                    )
                 }
             }
         }
 
-        // 正文字号分段选择器
+        // 正文字号选择：原生单选 Chip
         item("fontSize") {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(TiebaShapes.Card)
-                    .background(TiebaColors.SurfaceCardGradient)
-                    .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.Card)
-                    .padding(11.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text("正文字号", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TiebaColors.TextSecondary)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(14 to "小 14", 16 to "中 16", 18 to "大 18").forEach { (size, label) ->
-                        val selected = fontSize == size
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clip(TiebaShapes.Pill)
-                                .background(if (selected) TiebaColors.PrimaryContainer else TiebaColors.SurfaceCardSecondary)
-                                .border(
-                                    0.8.dp,
-                                    if (selected) TiebaColors.PrimaryRimLightBorder else TiebaColors.RimLightBorder,
-                                    TiebaShapes.Pill
-                                )
-                                .wearBounceClick { vm.setFontSize(size) }
-                                .padding(horizontal = 4.dp, vertical = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                fontSize = 11.5.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (selected) TiebaColors.Primary else TiebaColors.TextMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
+                Text(
+                    text = "正文字号",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = readableInk(TiebaColors.Background, InkLevel.Secondary),
+                    modifier = Modifier.padding(start = 4.dp)
+                )
+                listOf(14 to "小号 · 14", 16 to "中号 · 16", 18 to "大号 · 18").forEach { (size, label) ->
+                    SelectableChip(
+                        selected = fontSize == size,
+                        onClick = { vm.setFontSize(size) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    )
                 }
             }
         }
 
-        // 表冠转动方向卡片
+        // 表冠转动方向：原生单选 Chip
         item("crownDirection") {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(TiebaShapes.Card)
-                    .background(TiebaColors.SurfaceCardGradient)
-                    .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.Card)
-                    .padding(11.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text("表冠转动方向", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TiebaColors.TextSecondary)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(false to "自然方向", true to "反向滚动").forEach { (inverted, label) ->
-                        val selected = crownInverted == inverted
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clip(TiebaShapes.Pill)
-                                .background(if (selected) TiebaColors.PrimaryContainer else TiebaColors.SurfaceCardSecondary)
-                                .border(
-                                    0.8.dp,
-                                    if (selected) TiebaColors.PrimaryRimLightBorder else TiebaColors.RimLightBorder,
-                                    TiebaShapes.Pill
-                                )
-                                .wearBounceClick {
-                                    vm.setCrownInverted(inverted)
-                                    RotaryHapticManager.performScrollTick(null, null)
-                                }
-                                .padding(horizontal = 4.dp, vertical = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                fontSize = 11.5.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (selected) TiebaColors.Primary else TiebaColors.TextMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
                 Text(
-                    text = if (!crownInverted) "自然：顺时针向下浏览 / 逆时针向上回退" else "反向：顺时针向上回退 / 逆时针向下浏览",
-                    fontSize = 10.5.sp,
-                    lineHeight = 14.sp,
-                    color = TiebaColors.TextMuted
+                    text = "表冠转动方向",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = readableInk(TiebaColors.Background, InkLevel.Secondary),
+                    modifier = Modifier.padding(start = 4.dp)
                 )
+                listOf(
+                    false to ("自然方向" to "顺时针向下浏览"),
+                    true to ("反向滚动" to "顺时针向上回退"),
+                ).forEach { (inverted, labels) ->
+                    SelectableChip(
+                        selected = crownInverted == inverted,
+                        onClick = {
+                            vm.setCrownInverted(inverted)
+                            RotaryHapticManager.performScrollTick(null, null)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(labels.first, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        secondaryLabel = { Text(labels.second, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    )
+                }
             }
         }
 
@@ -494,9 +352,8 @@ fun SettingsScreen(vm: MainViewModel) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(TiebaShapes.Card)
-                    .background(TiebaColors.SurfaceCardGradient)
-                    .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.Card)
-                    .padding(11.dp),
+                    .background(TiebaColors.SurfaceCard)
+                    .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
@@ -504,82 +361,57 @@ fun SettingsScreen(vm: MainViewModel) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("局域网配网", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TiebaColors.TextPrimary)
-                    Box(
-                        modifier = Modifier
-                            .clip(TiebaShapes.Badge)
-                            .background(if (running) TiebaColors.AccentMintContainer else TiebaColors.SurfaceHighlight)
-                            .border(
-                                0.6.dp,
-                                if (running) TiebaColors.MintRimLightBorder else TiebaColors.RimLightBorder,
-                                TiebaShapes.Badge
-                            )
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = if (running) "运行中" else "未开启",
-                            fontSize = 10.sp,
-                            color = if (running) TiebaColors.AccentMint else TiebaColors.TextMuted,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
+                    Text("局域网配网", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = readableInk(TiebaColors.SurfaceCard))
+                    Text(
+                        text = if (running) "运行中" else "未开启",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (running) TiebaColors.AccentSuccess else readableInk(TiebaColors.SurfaceCard, InkLevel.Muted)
+                    )
                 }
                 Text(
                     text = if (running) "使用手机相机扫码，或浏览器直接访问：" else "同 Wi-Fi 下手机打开浏览器即可直接导入 BDUSS 凭证。",
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
-                    color = TiebaColors.TextSecondary
+                    color = readableInk(TiebaColors.SurfaceCard, InkLevel.Secondary)
                 )
                 if (running && address.isNotBlank() && address.startsWith("http")) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         QrCodeImage(
                             content = address,
                             sizeDp = 124.dp
                         )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(TiebaShapes.Badge)
-                                .background(TiebaColors.PrimaryContainer)
-                                .border(0.8.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Badge)
-                                .padding(vertical = 5.dp, horizontal = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = address.removePrefix("http://"),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = TiebaColors.Primary
-                            )
-                        }
-                    }
-                } else if (running && address.isNotBlank()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(TiebaShapes.Badge)
-                            .background(TiebaColors.SurfaceHighlight)
-                            .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.Badge)
-                            .padding(vertical = 7.dp, horizontal = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
                         Text(
-                            text = address,
+                            text = address.removePrefix("http://"),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = TiebaColors.TextMuted
+                            color = TiebaColors.Primary
                         )
                     }
+                } else if (running && address.isNotBlank()) {
+                    Text(
+                        text = address,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = readableInk(TiebaColors.SurfaceCard, InkLevel.Muted),
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.Center
+                    )
                 }
-                ActionChip(
-                    label = if (running) "关闭配网服务" else "开启配网服务",
-                    onClick = { vm.toggleServer() }
-                )
             }
+        }
+        item("serverToggle") {
+            ToggleChip(
+                checked = running,
+                onCheckedChange = { vm.toggleServer() },
+                label = { Text("配网服务", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                toggleControl = { Switch(checked = running) },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
         error?.let { item("error") { ReadingNote(it) } }
@@ -769,16 +601,11 @@ private fun PostCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(TiebaShapes.Card)
-            .background(if (isOp) TiebaColors.OpCardGradient else TiebaColors.SurfaceCardGradient)
-            .border(
-                0.8.dp,
-                if (isOp) TiebaColors.OpRimLightBorder else TiebaColors.RimLightBorder,
-                TiebaShapes.Card
-            )
+            .background(if (isOp) TiebaColors.SurfaceCardElevated else TiebaColors.SurfaceCard)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // 楼层头部：楼主专属高光与作者信息
+        // 楼层头部：楼主专属暖陶标识与作者信息
         if (chunkConfig.showAuthorHeader) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -788,12 +615,7 @@ private fun PostCard(
                 Box(
                     modifier = Modifier
                         .clip(TiebaShapes.MicroBadge)
-                        .background(if (isOp) TiebaColors.PrimaryContainer else TiebaColors.SurfaceHighlight)
-                        .border(
-                            0.6.dp,
-                            if (isOp) TiebaColors.PrimaryRimLightBorder else TiebaColors.RimLightBorder,
-                            TiebaShapes.MicroBadge
-                        )
+                        .background(if (isOp) TiebaColors.AccentOpContainer else TiebaColors.SurfaceHighlight)
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
@@ -804,7 +626,7 @@ private fun PostCard(
                         },
                         fontSize = 11.sp,
                         fontWeight = if (isOp) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (isOp) TiebaColors.Primary else TiebaColors.TextMuted
+                        color = if (isOp) TiebaColors.AccentOp else TiebaColors.TextMuted
                     )
                 }
                 Text(
@@ -817,15 +639,11 @@ private fun PostCard(
                     modifier = Modifier.weight(1f)
                 )
                 if (!chunkConfig.isSingle) {
-                    Box(
-                        modifier = Modifier
-                            .clip(TiebaShapes.Badge)
-                            .background(TiebaColors.SurfaceHighlight)
-                            .border(0.6.dp, TiebaColors.RimLightBorder, TiebaShapes.Badge)
-                            .padding(horizontal = 5.dp, vertical = 1.5.dp)
-                    ) {
-                        Text("${chunkConfig.index + 1}/${chunkConfig.total}", fontSize = 9.5.sp, color = TiebaColors.TextMuted)
-                    }
+                    Text(
+                        text = "${chunkConfig.index + 1}/${chunkConfig.total}",
+                        fontSize = 10.sp,
+                        color = TiebaColors.TextMuted
+                    )
                 }
             }
         } else {
@@ -835,24 +653,12 @@ private fun PostCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Box(
-                    modifier = Modifier
-                        .clip(TiebaShapes.Badge)
-                        .background(if (isOp) TiebaColors.PrimaryContainer else TiebaColors.SurfaceHighlight)
-                        .border(
-                            0.6.dp,
-                            if (isOp) TiebaColors.PrimaryRimLightBorder else TiebaColors.RimLightBorder,
-                            TiebaShapes.Badge
-                        )
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = if (isOp) "正文续 · ${chunkConfig.index + 1}/${chunkConfig.total}" else "${post.floor}楼续 · ${chunkConfig.index + 1}/${chunkConfig.total}",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = if (isOp) TiebaColors.Primary else TiebaColors.TextMuted
-                    )
-                }
+                Text(
+                    text = if (isOp) "续 ${chunkConfig.index + 1}/${chunkConfig.total}" else "${post.floor}楼 · ${chunkConfig.index + 1}/${chunkConfig.total}",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (isOp) TiebaColors.AccentOp else TiebaColors.TextMuted
+                )
                 Text(
                     text = post.author.label,
                     color = TiebaColors.TextMuted,
@@ -886,28 +692,28 @@ private fun PostCard(
                 ReadingNote("此楼暂无可显示内容")
             }
 
-            // 楼中楼回复入口胶囊（触控弹性微缩放）
+            // 楼中楼回复入口（原生 Chip）
             if (post.replyCount > 0 || post.subPosts.isNotEmpty()) {
                 val replyCount = maxOf(post.replyCount, post.subPosts.size)
-                Box(
+                val tick = rememberHapticTick()
+                Chip(
+                    onClick = { tick(); onFloor(post.id) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(TiebaShapes.Pill)
-                        .background(TiebaColors.SurfaceInteractive)
-                        .border(0.6.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Pill)
-                        .wearBounceClick { onFloor(post.id) }
-                        .semantics(mergeDescendants = true) { contentDescription = "查看 $replyCount 条楼中楼回复" }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "查看 $replyCount 条楼中楼回复 →",
-                        fontSize = 12.sp,
-                        color = TiebaColors.Primary,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
+                        .semantics(mergeDescendants = true) { contentDescription = "查看 $replyCount 条楼中楼回复" },
+                    colors = surfaceChipColors(
+                        backgroundColor = TiebaColors.SurfaceInteractive,
+                        contentColor = TiebaColors.Primary,
+                    ),
+                    label = {
+                        Text(
+                            text = "查看 $replyCount 条楼中楼回复",
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                )
             }
         }
     }
@@ -922,8 +728,7 @@ private fun SubPostCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(TiebaShapes.SubCard)
-            .background(TiebaColors.SurfaceCardGradient)
-            .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.SubCard)
+            .background(TiebaColors.SurfaceCardSecondary)
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -936,7 +741,6 @@ private fun SubPostCard(
                 modifier = Modifier
                     .clip(TiebaShapes.MicroBadge)
                     .background(TiebaColors.SurfaceHighlight)
-                    .border(0.6.dp, TiebaColors.RimLightBorder, TiebaShapes.MicroBadge)
                     .padding(horizontal = 5.dp, vertical = 1.5.dp)
             ) {
                 Text(
@@ -1187,6 +991,9 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
  * 缩放与安全退出浮动指示胶囊
  * 位于底部中心几何安全区，隔离 scale 状态高频变化导致的父级重组开销
  */
+// 底部浮动胶囊深棕底：文字墨色由 readableInk 依此底色自动反色
+private val ZoomPillBackground = Color(0xE624190F)
+
 @Composable
 private fun ZoomStatusPill(
     scaleProvider: () -> Float,
@@ -1202,22 +1009,18 @@ private fun ZoomStatusPill(
             if (isZoomed) {
                 String.format(java.util.Locale.US, "%.1fx · 点击复位", scaleProvider())
             } else {
-                "← 返回"
+                "返回"
             }
         }
     }
+    val tick = rememberHapticTick()
     Box(
         modifier = modifier
             .padding(bottom = 22.dp)
             .defaultMinSize(minHeight = 48.dp)
             .clip(TiebaShapes.Pill)
-            .background(Color(0xD912151D))
-            .border(
-                0.8.dp,
-                if (isZoomed) TiebaColors.PrimaryRimLightBorder else TiebaColors.RimLightBorder,
-                TiebaShapes.Pill
-            )
-            .wearBounceClick(onClick = if (isZoomed) onReset else onBack)
+            .background(ZoomPillBackground)
+            .clickable { tick(); (if (isZoomed) onReset else onBack)() }
             .semantics(mergeDescendants = true) {
                 contentDescription = if (isZoomed) "点击复位图片" else "返回上一页"
             }
@@ -1228,7 +1031,7 @@ private fun ZoomStatusPill(
             text = scaleText,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
-            color = if (isZoomed) TiebaColors.Primary else TiebaColors.TextPrimary
+            color = if (isZoomed) TiebaColors.Primary else readableInk(ZoomPillBackground)
         )
     }
 }

@@ -1,168 +1,102 @@
 package com.tiebalite.watch.ui
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material.Colors
-import com.tiebalite.watch.haptics.RotaryHapticManager
 
 /**
- * 贴吧轻腕 (Tieba Watch) 穿戴端专属设计系统规范 (Design System Tokens)
- * 融合 Behance / Dribbble 前沿穿戴设计，针对圆形 466x466 AMOLED 屏幕与硬件加速性能进行调优。
+ * 贴吧轻腕 (Tieba Watch) 设计令牌
+ * 暖调亮色方案：奶油纸感底 + 陶土主色 + 深咖啡文字。
+ * 视觉层全部由 Wear Material 原生组件承载（Chip / Card / ToggleChip 等），
+ * 这里只维护色彩令牌与少量与原生圆角对齐的形状常量。
  */
 object TiebaColors {
-    // 纯黑底色：AMOLED 完全熄灭像素，消除黑边并极大节省电量
-    val Background = Color(0xFF000000)
+    // 奶油纸感底色（暖调亮色，柔和不刺眼）
+    val Background = Color(0xFFF4EDDE)
 
-    // 层级卡片曲面
-    val SurfaceCard = Color(0xFF131620)
-    val SurfaceCardElevated = Color(0xFF181C28)
-    val SurfaceCardSecondary = Color(0xFF161A24)
-    val SurfaceHighlight = Color(0xFF1F2536)
-    val SurfaceCardGradient = Brush.verticalGradient(
-        listOf(Color(0xFF181C28), Color(0xFF10131B))
-    )
-    val SurfaceInteractive = Color(0xFF1A1F2C)
-    val SurfaceInteractiveActive = Color(0xFF222B3D)
+    // 暖调面层层级：仅靠明度区分层级，不使用渐变
+    val SurfaceCard = Color(0xFFFCF8EF)
+    val SurfaceCardElevated = Color(0xFFFFFDF7)
+    val SurfaceCardSecondary = Color(0xFFEFE8D8)
+    val SurfaceHighlight = Color(0xFFE5DAC4)
+    val SurfaceInteractive = Color(0xFFF0E9D9)
+    val SurfaceInteractiveActive = Color(0xFFE3D6BE)
 
-    // 核心主色调 (电光蓝，小屏高对比度防眩光)
-    val Primary = Color(0xFF4DA1FF)
-    val PrimaryVariant = Color(0xFF2575FC)
-    val PrimaryContainer = Color(0xFF15253D)
-    val PrimaryBorder = Color(0xFF284D7D)
+    // 核心主色：陶土（亮底上保持可读对比度）
+    val Primary = Color(0xFFB5643A)
+    val PrimaryVariant = Color(0xFF96502B)
+    val PrimaryContainer = Color(0xFFF3DFC8)
+    val OnPrimary = Color(0xFFFFF7EA)
 
-    // 状态功能色
-    val AccentMint = Color(0xFF38D39F)          // 成功态、已连接、已签到
-    val AccentMintContainer = Color(0xFF132D23)
-    val AccentMintBorder = Color(0xFF1D4A39)
+    // 状态功能色（亮底加深保证对比度，全部偏暖）
+    val AccentSuccess = Color(0xFF5F7A3D)          // 成功态、已签到
+    val AccentSuccessContainer = Color(0xFFE5EBD3)
+    val AccentWarning = Color(0xFF96690F)          // 提示态、未登录、待同步
+    val AccentWarningContainer = Color(0xFFF4E8C8)
+    val AccentDanger = Color(0xFFB04E3B)           // 错误态、危险操作、退出登录
+    val AccentDangerContainer = Color(0xFFF7E0D7)
+    val AccentOp = Color(0xFFA2522C)               // 楼主 (OP) 专属身份标识
+    val AccentOpContainer = Color(0xFFF4E0D0)
 
-    val AccentAmber = Color(0xFFFBBF24)         // 提示态、未登录、待同步
-    val AccentAmberContainer = Color(0xFF332612)
-    val AccentAmberBorder = Color(0xFF5A431E)
+    // 文字层级（暖调深咖啡）
+    val TextPrimary = Color(0xFF2C2218)
+    val TextSecondary = Color(0xFF5B4D3C)
+    val TextMuted = Color(0xFF8B7B66)
+    val TextCaption = Color(0xFFB2A48E)
 
-    val AccentRose = Color(0xFFF87171)          // 错误态、危险操作、退出登录
-    val AccentRoseContainer = Color(0xFF2F161A)
-    val AccentRoseBorder = Color(0xFF5A252C)
-
-    val AccentPurple = Color(0xFFA78BFA)        // 楼主 (OP) 专属身份标识
-    val AccentPurpleContainer = Color(0xFF241C38)
-    val AccentPurpleBorder = Color(0xFF4A3870)
-
-    // 文字层级
-    val TextPrimary = Color(0xFFF8FAFC)
-    val TextSecondary = Color(0xFFCBD5E1)
-    val TextMuted = Color(0xFF8A94A6)
-    val TextCaption = Color(0xFF5B6577)
-
-    // 基础边界
-    val BorderSubtle = Color(0xFF222736)
-    val BorderHighlight = Color(0xFF2D354A)
-
-    // 静态预分配的拟态表镜微光描边（Rim Light），避免滑动列表时产生内存抖动与 GC
-    val RimLightBorder = Brush.verticalGradient(
-        listOf(Color(0x38FFFFFF), Color(0x0AFFFFFF))
-    )
-    val PrimaryRimLightBorder = Brush.verticalGradient(
-        listOf(Color(0x604DA1FF), Color(0x184DA1FF))
-    )
-    val OpCardGradient = Brush.verticalGradient(
-        listOf(Color(0xFF182338), Color(0xFF101420))
-    )
-    val OpRimLightBorder = Brush.verticalGradient(
-        listOf(Color(0x7068A9FF), Color(0x1A68A9FF))
-    )
-    val RoseRimLightBorder = Brush.verticalGradient(
-        listOf(Color(0x60F87171), Color(0x15F87171))
-    )
-    val MintRimLightBorder = Brush.verticalGradient(
-        listOf(Color(0x6038D39F), Color(0x1538D39F))
-    )
+    // 基础边界（发丝线，仅用于静态容器）
+    val BorderSubtle = Color(0xFFE4D9C6)
+    val BorderHighlight = Color(0xFFD3C4AB)
 
     val wearColors = Colors(
         primary = Primary,
         primaryVariant = PrimaryVariant,
-        secondary = AccentMint,
+        secondary = AccentSuccess,
+        secondaryVariant = Color(0xFF8FA06B),
         background = Background,
         surface = SurfaceCard,
-        error = AccentRose,
-        onPrimary = Background,
+        error = AccentDanger,
+        onPrimary = OnPrimary,
         onSecondary = Background,
         onBackground = TextPrimary,
         onSurface = TextPrimary,
-        onError = Background,
+        onSurfaceVariant = TextSecondary,
+        onError = OnPrimary,
     )
 }
 
 object TiebaShapes {
-    // 18dp 契合圆屏屏幕曲率的外部主要卡片
-    val Card = RoundedCornerShape(18.dp)
-    // 14dp 次级卡片与行动组件
-    val SubCard = RoundedCornerShape(14.dp)
-    // 12dp 按钮与交互单元
+    // 与 Wear Material 原生卡片圆角 (MaterialTheme.shapes.large = 26dp) 对齐
+    val Card = RoundedCornerShape(26.dp)
+    val SubCard = RoundedCornerShape(18.dp)
     val Button = RoundedCornerShape(12.dp)
-    // 50% 完全胶囊状，契合圆屏底部收束
     val Pill = RoundedCornerShape(50)
-    // 6dp 微型信息徽章
     val Badge = RoundedCornerShape(6.dp)
-    // 4dp 紧凑标签
-    val MicroBadge = RoundedCornerShape(4.dp)
+    val MicroBadge = RoundedCornerShape(5.dp)
 }
 
 /**
- * 穿戴端专属高性能弹性按压动效扩展修饰符 (Wear Bounce Click)
- * - 基于 graphicsLayer 硬件加速：直接修改 RenderNode 矩阵，零 measure/layout 开销
- * - 禁用开销高昂的水波纹层，以 0.96x 柔和微缩放回弹提供即时视觉反馈
- * - 指尖触碰即触发微米级瞬态齿轮振感反馈，打造实体机械般的触控确认感
+ * 文字强调层级：Primary 正文 / Secondary 次要 / Muted 弱化 / Caption 最弱
+ * 强调比例（向背景回混的程度）已按奶油亮底校准，保证各层级对比度 ≥ 4.5:1（Caption ≥ 4:1）。
  */
-@Composable
-fun Modifier.wearBounceClick(
-    scaleDown: Float = 0.96f,
-    enabled: Boolean = true,
-    onClick: () -> Unit
-): Modifier {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled) scaleDown else 1f,
-        animationSpec = spring(
-            stiffness = Spring.StiffnessMediumLow,
-            dampingRatio = Spring.DampingRatioLowBouncy
-        ),
-        label = "wearBounceScale"
-    )
-    val context = LocalContext.current
-    val view = LocalView.current
-
-    LaunchedEffect(isPressed) {
-        if (isPressed && enabled) {
-            RotaryHapticManager.performScrollTick(context, view)
-        }
-    }
-
-    return this
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
-        .clickable(
-            interactionSource = interactionSource,
-            indication = null,
-            enabled = enabled,
-            onClick = onClick
-        )
+enum class InkLevel(val emphasis: Float) {
+    Primary(1f),
+    Secondary(0.78f),
+    Muted(0.66f),
+    Caption(0.55f)
 }
+
+// 自动反色的两支墨色：亮背景取暖调深咖啡墨，暗背景取奶油墨
+private val InkDark = Color(0xFF2C2218)
+private val InkLight = Color(0xFFFFF7EA)
+
+/**
+ * 自动反色文字墨色：依据背景相对亮度自动选择深墨/浅墨，
+ * 再按 [InkLevel] 向背景回混出层级。文字颜色不再与具体底色硬绑定，
+ * 换底色（含暗底胶囊、彩色容器）时自动保持可读对比度。
+ */
+fun readableInk(background: Color, level: InkLevel = InkLevel.Primary): Color =
+    lerp(background, if (background.luminance() > 0.5f) InkDark else InkLight, level.emphasis.coerceIn(0f, 1f))

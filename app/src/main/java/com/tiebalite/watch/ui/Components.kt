@@ -1,24 +1,39 @@
 package com.tiebalite.watch.ui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.layout.ContentScale
@@ -29,32 +44,61 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumnDefaults
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
+import androidx.wear.compose.foundation.lazy.ScalingLazyListState
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.wear.compose.material.*
+import androidx.wear.compose.material.AppCard
+import androidx.wear.compose.material.Chip
+import androidx.wear.compose.material.ChipColors
+import androidx.wear.compose.material.ChipDefaults
+import androidx.wear.compose.material.CircularProgressIndicator
+import androidx.wear.compose.material.PositionIndicator
+import androidx.wear.compose.material.Text
+import androidx.wear.compose.material.TimeText
+import androidx.wear.compose.material.TimeTextDefaults
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import com.tiebalite.watch.haptics.CrownScrollHelper
 import com.tiebalite.watch.haptics.InertialCrownScroller
+import com.tiebalite.watch.haptics.RotaryBus
+import com.tiebalite.watch.haptics.RotaryHapticManager
 import com.tiebalite.watch.model.Media
 import com.tiebalite.watch.model.MediaType
 import com.tiebalite.watch.model.ThreadSummary
 
-val ReadingMuted = TiebaColors.TextMuted
-private val ReadingSurface = TiebaColors.SurfaceCard
+val LocalIsActiveScreen = compositionLocalOf { true }
+val LocalCrownInverted = staticCompositionLocalOf { false }
 
-val LocalIsActiveScreen = androidx.compose.runtime.compositionLocalOf { true }
-val LocalCrownInverted = androidx.compose.runtime.staticCompositionLocalOf { false }
+/** 点击时刻的一次瞬态齿轮触感确认，延续原有按压触觉反馈 */
+@Composable
+internal fun rememberHapticTick(): () -> Unit {
+    val context = LocalContext.current
+    val view = LocalView.current
+    return remember(context, view) { { RotaryHapticManager.performScrollTick(context, view) } }
+}
+
+/** 表层强调 Chip：暖棕底 + 米白文字（列表项、次级动作） */
+@Composable
+internal fun surfaceChipColors(
+    backgroundColor: Color = TiebaColors.SurfaceCard,
+    contentColor: Color = TiebaColors.TextPrimary,
+    secondaryContentColor: Color = TiebaColors.TextMuted,
+): ChipColors = ChipDefaults.chipColors(
+    backgroundColor = backgroundColor,
+    contentColor = contentColor,
+    secondaryContentColor = secondaryContentColor,
+    iconColor = contentColor,
+)
 
 @Composable
 fun RotaryScalingLazyColumn(
     modifier: Modifier = Modifier,
-    state: androidx.wear.compose.foundation.lazy.ScalingLazyListState = rememberScalingLazyListState(initialCenterItemIndex = 0),
+    state: ScalingLazyListState = rememberScalingLazyListState(initialCenterItemIndex = 0),
     showTimeText: Boolean = true,
     content: ScalingLazyListScope.() -> Unit
 ) {
@@ -83,7 +127,7 @@ fun RotaryScalingLazyColumn(
         if (!isActiveScreen) {
             return@DisposableEffect onDispose {}
         }
-        val unregister = com.tiebalite.watch.haptics.RotaryBus.register { delta ->
+        val unregister = RotaryBus.register { delta ->
             val effectiveDelta = if (crownInverted) -delta else delta
             inertialScroller.onCrownDelta(effectiveDelta)
             true
@@ -134,14 +178,14 @@ fun RotaryScalingLazyColumn(
             content = content,
         )
 
-        // 顶部与底部 Vignette 边缘消隐渐变蒙层：在圆屏上下边缘平滑淡入纯黑 AMOLED 物理表圈，杜绝硬生生裁切
+        // 上下边缘向背景色渐隐：主题色自适应（原生 Vignette 仅支持黑色渐变，亮色主题下不适用）
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(28.dp)
                 .align(Alignment.TopCenter)
                 .background(
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                    Brush.verticalGradient(
                         listOf(TiebaColors.Background, Color.Transparent)
                     )
                 )
@@ -152,14 +196,18 @@ fun RotaryScalingLazyColumn(
                 .height(36.dp)
                 .align(Alignment.BottomCenter)
                 .background(
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                    Brush.verticalGradient(
                         listOf(Color.Transparent, TiebaColors.Background)
                     )
                 )
         )
 
         if (showTimeText) {
-            TimeText(modifier = Modifier.align(Alignment.TopCenter))
+            // 曲面时间文字不继承主题文字色（默认近白），亮色主题下需显式指定
+            TimeText(
+                modifier = Modifier.align(Alignment.TopCenter),
+                timeTextStyle = TimeTextDefaults.timeTextStyle(color = TiebaColors.TextPrimary)
+            )
         }
         PositionIndicator(scalingLazyListState = state)
     }
@@ -172,31 +220,24 @@ fun PageTitle(title: String, subtitle: String? = null) {
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         subtitle?.let {
-            Box(
-                modifier = Modifier
-                    .clip(TiebaShapes.Badge)
-                    .background(TiebaColors.PrimaryContainer)
-                    .border(0.6.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Badge)
-                    .padding(horizontal = 8.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = it,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = TiebaColors.Primary,
-                    textAlign = TextAlign.Center
-                )
-            }
+            Text(
+                text = it,
+                fontSize = 11.sp,
+                letterSpacing = 2.sp,
+                fontWeight = FontWeight.Medium,
+                color = readableInk(TiebaColors.Background, InkLevel.Muted),
+                textAlign = TextAlign.Center
+            )
         }
         Text(
             text = title,
-            fontSize = 20.sp,
-            lineHeight = 26.sp,
+            fontSize = 19.sp,
+            lineHeight = 25.sp,
             fontWeight = FontWeight.Bold,
-            color = TiebaColors.TextPrimary,
+            color = readableInk(TiebaColors.Background),
             textAlign = TextAlign.Center
         )
     }
@@ -208,43 +249,30 @@ fun ActionChip(
     onClick: () -> Unit,
     secondary: String? = null,
     modifier: Modifier = Modifier,
+    accent: Boolean = false,
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
-            .clip(TiebaShapes.Pill)
-            .background(TiebaColors.SurfaceCardGradient)
-            .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.Pill)
-            .wearBounceClick(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
+    val tick = rememberHapticTick()
+    Chip(
+        onClick = { tick(); onClick() },
+        modifier = modifier.fillMaxWidth(),
+        colors = if (accent) ChipDefaults.primaryChipColors() else surfaceChipColors(),
+        label = {
             Text(
                 text = label,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = TiebaColors.TextPrimary,
-                textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            if (secondary != null) {
+        },
+        secondaryLabel = if (secondary != null) {
+            {
                 Text(
                     text = secondary,
-                    fontSize = 11.sp,
-                    color = TiebaColors.TextMuted,
-                    textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-        }
-    }
+        } else null
+    )
 }
 
 @Composable
@@ -252,7 +280,7 @@ fun ReadingNote(text: String) {
     Text(
         text = text,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
-        color = TiebaColors.TextMuted,
+        color = readableInk(TiebaColors.Background, InkLevel.Muted),
         fontSize = 12.5.sp,
         lineHeight = 19.sp,
         textAlign = TextAlign.Center
@@ -272,34 +300,20 @@ fun LoadingItem() {
     }
 }
 
-/**
- * 穿戴端暗色胶囊微光骨架条 (Shimmer Capsule)
- * 轻量呼吸微光动画，防假死等待体验
- */
+/** 静态骨架条：暖棕面层上的高亮占位，无动画，保持加载态的安静感 */
 @Composable
-fun ShimmerCapsule(
+private fun SkeletonBar(
+    height: Dp,
     modifier: Modifier = Modifier,
-    shape: androidx.compose.ui.graphics.Shape = TiebaShapes.Pill
+    widthFraction: Float? = null,
+    shape: Shape = TiebaShapes.Pill,
 ) {
-    val transition = rememberInfiniteTransition(label = "shimmerTransition")
-    val progress by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "shimmerProgress"
-    )
-    val shimmerColor = androidx.compose.ui.graphics.lerp(
-        start = Color(0xFF141720),
-        stop = Color(0xFF262C3A),
-        fraction = progress
-    )
+    val m = if (widthFraction != null) modifier.fillMaxWidth(widthFraction) else modifier
     Box(
-        modifier = modifier
+        modifier = m
+            .height(height)
             .clip(shape)
-            .background(shimmerColor)
+            .background(TiebaColors.SurfaceHighlight)
     )
 }
 
@@ -309,8 +323,7 @@ fun ThreadCardSkeleton() {
         modifier = Modifier
             .fillMaxWidth()
             .clip(TiebaShapes.Card)
-            .background(TiebaColors.SurfaceCardGradient)
-            .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.Card)
+            .background(TiebaColors.SurfaceCard)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -319,25 +332,13 @@ fun ThreadCardSkeleton() {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ShimmerCapsule(modifier = Modifier.width(52.dp).height(16.dp), shape = TiebaShapes.Badge)
-            ShimmerCapsule(modifier = Modifier.width(36.dp).height(16.dp), shape = TiebaShapes.Pill)
+            SkeletonBar(height = 13.dp, modifier = Modifier.width(56.dp), shape = TiebaShapes.MicroBadge)
+            SkeletonBar(height = 11.dp, modifier = Modifier.width(44.dp), shape = TiebaShapes.MicroBadge)
         }
-        ShimmerCapsule(modifier = Modifier.fillMaxWidth(0.9f).height(16.dp))
-        ShimmerCapsule(modifier = Modifier.fillMaxWidth(0.58f).height(14.dp))
-        ShimmerCapsule(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(64.dp),
-            shape = TiebaShapes.SubCard
-        )
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            modifier = Modifier.padding(top = 2.dp)
-        ) {
-            ShimmerCapsule(modifier = Modifier.size(6.dp), shape = TiebaShapes.Pill)
-            ShimmerCapsule(modifier = Modifier.width(64.dp).height(12.dp))
-        }
+        SkeletonBar(height = 15.dp, widthFraction = 0.86f, shape = TiebaShapes.SubCard)
+        SkeletonBar(height = 15.dp, widthFraction = 0.55f, shape = TiebaShapes.SubCard)
+        SkeletonBar(height = 64.dp, widthFraction = 1f, shape = TiebaShapes.Button)
+        SkeletonBar(height = 11.dp, modifier = Modifier.width(88.dp), shape = TiebaShapes.MicroBadge)
     }
 }
 
@@ -347,12 +348,7 @@ fun PostCardSkeleton(isOp: Boolean = false) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(TiebaShapes.Card)
-            .background(if (isOp) TiebaColors.OpCardGradient else TiebaColors.SurfaceCardGradient)
-            .border(
-                0.8.dp,
-                if (isOp) TiebaColors.OpRimLightBorder else TiebaColors.RimLightBorder,
-                TiebaShapes.Card
-            )
+            .background(if (isOp) TiebaColors.SurfaceCardElevated else TiebaColors.SurfaceCard)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -361,12 +357,12 @@ fun PostCardSkeleton(isOp: Boolean = false) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            ShimmerCapsule(modifier = Modifier.width(48.dp).height(16.dp), shape = TiebaShapes.MicroBadge)
-            ShimmerCapsule(modifier = Modifier.width(80.dp).height(14.dp))
+            SkeletonBar(height = 13.dp, modifier = Modifier.width(48.dp), shape = TiebaShapes.MicroBadge)
+            SkeletonBar(height = 12.dp, modifier = Modifier.width(80.dp), shape = TiebaShapes.MicroBadge)
         }
-        ShimmerCapsule(modifier = Modifier.fillMaxWidth().height(14.dp))
-        ShimmerCapsule(modifier = Modifier.fillMaxWidth(0.92f).height(14.dp))
-        ShimmerCapsule(modifier = Modifier.fillMaxWidth(0.65f).height(14.dp))
+        SkeletonBar(height = 14.dp, widthFraction = 1f, shape = TiebaShapes.SubCard)
+        SkeletonBar(height = 14.dp, widthFraction = 0.92f, shape = TiebaShapes.SubCard)
+        SkeletonBar(height = 14.dp, widthFraction = 0.65f, shape = TiebaShapes.SubCard)
     }
 }
 
@@ -375,9 +371,9 @@ fun ForumItemCardSkeleton() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(TiebaShapes.SubCard)
-            .background(TiebaColors.SurfaceCardGradient)
-            .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.SubCard)
+            .defaultMinSize(minHeight = 52.dp)
+            .clip(TiebaShapes.Pill)
+            .background(TiebaColors.SurfaceCard)
             .padding(horizontal = 14.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -386,10 +382,10 @@ fun ForumItemCardSkeleton() {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ShimmerCapsule(modifier = Modifier.width(90.dp).height(16.dp))
+            SkeletonBar(height = 14.dp, modifier = Modifier.width(90.dp), shape = TiebaShapes.MicroBadge)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                ShimmerCapsule(modifier = Modifier.width(36.dp).height(16.dp), shape = TiebaShapes.Badge)
-                ShimmerCapsule(modifier = Modifier.width(42.dp).height(16.dp), shape = TiebaShapes.Badge)
+                SkeletonBar(height = 12.dp, modifier = Modifier.width(34.dp), shape = TiebaShapes.MicroBadge)
+                SkeletonBar(height = 12.dp, modifier = Modifier.width(42.dp), shape = TiebaShapes.MicroBadge)
             }
         }
     }
@@ -397,18 +393,32 @@ fun ForumItemCardSkeleton() {
 
 @Composable
 fun ErrorItem(message: String, retry: () -> Unit) {
+    val tick = rememberHapticTick()
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(TiebaShapes.SubCard)
-            .background(TiebaColors.AccentRoseContainer)
-            .border(0.8.dp, TiebaColors.RoseRimLightBorder, TiebaShapes.SubCard)
-            .padding(10.dp),
+            .background(TiebaColors.AccentDangerContainer)
+            .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        ReadingNote(message)
-        ActionChip("重新加载", retry)
+        Text(
+            text = message,
+            color = TiebaColors.TextSecondary,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            textAlign = TextAlign.Center
+        )
+        Chip(
+            onClick = { tick(); retry() },
+            modifier = Modifier.fillMaxWidth(),
+            colors = surfaceChipColors(
+                backgroundColor = TiebaColors.SurfaceCard,
+                contentColor = TiebaColors.AccentDanger,
+            ),
+            label = { Text("重试", maxLines = 1) }
+        )
     }
 }
 
@@ -417,25 +427,13 @@ fun LoadMoreChip(hasMore: Boolean, refreshing: Boolean, onLoadMore: () -> Unit) 
     if (refreshing) {
         LoadingItem()
     } else if (hasMore) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(0.88f)
-                .defaultMinSize(minHeight = 48.dp)
-                .clip(TiebaShapes.Pill)
-                .background(TiebaColors.SurfaceCardGradient)
-                .border(0.8.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Pill)
-                .wearBounceClick(onClick = onLoadMore)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text("↓", fontSize = 13.sp, color = TiebaColors.Primary, fontWeight = FontWeight.Bold)
-                Text("加载下一页", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = TiebaColors.TextPrimary)
-            }
-        }
+        val tick = rememberHapticTick()
+        Chip(
+            onClick = { tick(); onLoadMore() },
+            modifier = Modifier.fillMaxWidth(),
+            colors = surfaceChipColors(backgroundColor = TiebaColors.SurfaceInteractive),
+            label = { Text("加载下一页", maxLines = 1) }
+        )
     } else {
         Box(
             modifier = Modifier
@@ -443,7 +441,7 @@ fun LoadMoreChip(hasMore: Boolean, refreshing: Boolean, onLoadMore: () -> Unit) 
                 .padding(vertical = 6.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text("— 已经到底了 —", fontSize = 11.sp, color = TiebaColors.TextCaption)
+            Text("没有更多了", fontSize = 11.sp, color = TiebaColors.TextCaption)
         }
     }
 }
@@ -453,130 +451,67 @@ fun BackToTopChip(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    Box(
+    val tick = rememberHapticTick()
+    Chip(
+        onClick = { tick(); onClick() },
         modifier = modifier
-            .defaultMinSize(minHeight = 48.dp)
-            .clip(TiebaShapes.Pill)
-            .background(TiebaColors.SurfaceCardElevated)
-            .border(0.8.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Pill)
-            .wearBounceClick(onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = "回到顶部" }
-            .padding(horizontal = 18.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text("↑ 回到顶部", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = TiebaColors.Primary)
-    }
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) { contentDescription = "回到顶部" },
+        colors = surfaceChipColors(backgroundColor = TiebaColors.SurfaceInteractive, contentColor = TiebaColors.Primary),
+        label = { Text("回到顶部", maxLines = 1) }
+    )
 }
 
 @Composable
 fun ThreadCard(thread: ThreadSummary, onClick: () -> Unit, onImage: (String) -> Unit = {}) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(TiebaShapes.Card)
-            .background(TiebaColors.SurfaceCardGradient)
-            .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.Card)
-            .wearBounceClick(onClick = onClick)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        // 顶部复杂功能徽章行：吧名徽章 + 回复气泡微标
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .clip(TiebaShapes.Badge)
-                    .background(TiebaColors.PrimaryContainer)
-                    .border(0.6.dp, TiebaColors.PrimaryRimLightBorder, TiebaShapes.Badge)
-                    .padding(horizontal = 7.dp, vertical = 2.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Text("#", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TiebaColors.Primary)
-                    Text(
-                        text = thread.forumName.ifBlank { "贴吧" },
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TiebaColors.Primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .clip(TiebaShapes.Pill)
-                    .background(TiebaColors.SurfaceHighlight)
-                    .border(0.6.dp, TiebaColors.RimLightBorder, TiebaShapes.Pill)
-                    .padding(horizontal = 7.dp, vertical = 2.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Text("💬", fontSize = 9.sp)
-                    Text(
-                        text = "${thread.replyCount}",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TiebaColors.TextSecondary
-                    )
-                }
-            }
-        }
-
-        // 标题
-        Text(
-            text = thread.title.ifBlank { "无标题帖子" },
-            fontSize = 15.sp,
-            lineHeight = 20.sp,
-            fontWeight = FontWeight.Bold,
-            color = TiebaColors.TextPrimary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        // 摘要
-        if (thread.summary.isNotBlank() && thread.summary != thread.title) {
+    val tick = rememberHapticTick()
+    AppCard(
+        onClick = { tick(); onClick() },
+        modifier = Modifier.fillMaxWidth(),
+        appName = {
             Text(
-                text = thread.summary,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                color = TiebaColors.TextSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        // 缩略图
-        thread.media.firstOrNull()?.let { WatchImage(it, onImage) }
-
-        // 底部作者
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            modifier = Modifier.padding(top = 1.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(5.dp)
-                    .clip(TiebaShapes.Pill)
-                    .background(TiebaColors.AccentMint)
-            )
-            Text(
-                text = thread.author.label,
-                fontSize = 10.5.sp,
-                color = TiebaColors.TextMuted,
+                text = thread.forumName.ifBlank { "贴吧" },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        },
+        time = {
+            Text(
+                text = "${thread.replyCount} 回复",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        title = {
+            Text(
+                text = thread.title.ifBlank { "无标题帖子" },
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (thread.summary.isNotBlank() && thread.summary != thread.title) {
+                    Text(
+                        text = thread.summary,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        color = TiebaColors.TextSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                thread.media.firstOrNull()?.let { WatchImage(it, onImage) }
+                Text(
+                    text = thread.author.label,
+                    fontSize = 11.sp,
+                    color = TiebaColors.TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
-    }
+    )
 }
 
 @Composable
@@ -599,14 +534,13 @@ fun WatchImage(media: Media, onImage: (String) -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(ratio)
-                .clip(TiebaShapes.SubCard)
+                .clip(TiebaShapes.Button)
                 .background(TiebaColors.SurfaceHighlight)
-                .border(0.8.dp, TiebaColors.RimLightBorder, TiebaShapes.SubCard)
                 .clickable { onImage(com.tiebalite.watch.proto.TiebaProto.toOriginalImageUrl(media.url.ifBlank { url })) },
             contentScale = ContentScale.Crop
         )
         if (media.type == MediaType.VIDEO) {
-            Text("暂不支持手表播放", fontSize = 10.sp, color = TiebaColors.TextMuted)
+            Text("视频暂不支持手表播放", fontSize = 10.5.sp, color = TiebaColors.TextMuted)
         }
     }
 }
@@ -619,7 +553,7 @@ fun WatchImage(media: Media, onImage: (String) -> Unit) {
 fun QrCodeImage(
     content: String,
     modifier: Modifier = Modifier,
-    sizeDp: androidx.compose.ui.unit.Dp = 120.dp
+    sizeDp: Dp = 120.dp
 ) {
     val qr = remember(content) {
         if (content.isNotBlank() && content.startsWith("http")) {
@@ -635,7 +569,7 @@ fun QrCodeImage(
     Box(
         modifier = modifier
             .size(sizeDp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(TiebaShapes.Button)
             .background(Color.White)
             .padding(6.dp),
         contentAlignment = Alignment.Center
@@ -661,4 +595,3 @@ fun QrCodeImage(
         }
     }
 }
-

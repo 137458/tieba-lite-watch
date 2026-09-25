@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Wear OS AMOLED 纯黑底层：熄灭像素省电并融入物理表圈 -->
-    <color name="window_background">#000000</color>
-    <!-- 穿戴高对比度电光蓝 -->
-    <color name="color_accent">#4E9BFF</color>
+    <!-- 暖调亮色主题：奶油纸感底 + 陶土主色 -->
+    <color name="window_background">#F4EDDE</color>
+    <color name="color_accent">#B5643A</color>
 </resources>
