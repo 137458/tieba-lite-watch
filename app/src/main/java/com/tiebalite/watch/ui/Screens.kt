@@ -59,6 +59,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.tiebalite.watch.LoadState
 import com.tiebalite.watch.MainViewModel
+import com.tiebalite.watch.ScrollPositionMemory
 import com.tiebalite.watch.haptics.CrownScrollHelper
 import com.tiebalite.watch.haptics.CrownScrollTarget
 import com.tiebalite.watch.haptics.CrownScrollTargetRegistry
@@ -84,7 +85,13 @@ fun HomeScreen(
         if (credentials.bduss.isNotBlank()) vm.loadHome()
     }
     val threads = remember(state) { validItems((state as? LoadState.Ready)?.value.orEmpty()) { it.id } }
-    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
+    // 列表位置记忆：从帖子返回推荐流时保持在原处，不再回到顶部
+    val listState = rememberPositionedListState(
+        memoryKey = ScrollPositionMemory.keyOf("home"),
+        contentReady = threads.isNotEmpty(),
+        loadPosition = vm::rememberedScroll,
+        savePosition = vm::rememberScroll
+    )
     val isLoggedIn = credentials.bduss.isNotBlank()
     val isRefreshing = (state as? LoadState.Ready)?.refreshing == true
 
@@ -428,7 +435,13 @@ fun ForumScreen(vm: MainViewModel, name: String, onThread: (Long) -> Unit, onIma
     LaunchedEffect(name, credentials.bduss, credentials.stoken) { vm.loadForum(name) }
     val page = (state as? LoadState.Ready)?.value
     val threads = remember(page) { validItems(page?.threads.orEmpty()) { it.id } }
-    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
+    // 列表位置记忆：看完帖子返回吧内主题列表时保持在原处
+    val listState = rememberPositionedListState(
+        memoryKey = ScrollPositionMemory.keyOf("forum", name),
+        contentReady = threads.isNotEmpty(),
+        loadPosition = vm::rememberedScroll,
+        savePosition = vm::rememberScroll
+    )
     RotaryScalingLazyColumn(state = listState) {
         item("title") { PageTitle("${name}吧", "社区 · 最新话题") }
         loadStatus(state) { vm.loadForum(name, true) }
@@ -457,7 +470,13 @@ fun ThreadScreen(vm: MainViewModel, tid: Long, onFloor: (Long) -> Unit, onImage:
     LaunchedEffect(tid, credentials.bduss, credentials.stoken) { vm.loadThread(tid) }
     val page = (state as? LoadState.Ready)?.value
     val posts = remember(page) { validItems(page?.posts.orEmpty()) { it.id } }
-    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
+    // 位置记忆：从楼中楼返回帖子详情时停在原楼层，不再从头翻
+    val listState = rememberPositionedListState(
+        memoryKey = ScrollPositionMemory.keyOf("thread", tid),
+        contentReady = posts.isNotEmpty(),
+        loadPosition = vm::rememberedScroll,
+        savePosition = vm::rememberScroll
+    )
     val chunkCache = remember { mutableMapOf<Long, List<String>>() }
     val chunkedPosts = remember(posts) {
         posts.map { post ->
@@ -552,7 +571,13 @@ fun FloorScreen(vm: MainViewModel, tid: Long, pid: Long) {
     LaunchedEffect(tid, pid, credentials.bduss, credentials.stoken) { vm.loadFloor(tid, pid) }
     val page = (state as? LoadState.Ready)?.value
     val replies = remember(page) { validItems(page?.posts.orEmpty()) { it.id } }
-    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
+    // 评论位置记忆：楼中楼回复看一半退出再进来停在原处
+    val listState = rememberPositionedListState(
+        memoryKey = ScrollPositionMemory.keyOf("floor", tid, pid),
+        contentReady = replies.isNotEmpty(),
+        loadPosition = vm::rememberedScroll,
+        savePosition = vm::rememberScroll
+    )
 
     RotaryScalingLazyColumn(state = listState) {
         item("title") { PageTitle("楼中楼", "继续对话") }

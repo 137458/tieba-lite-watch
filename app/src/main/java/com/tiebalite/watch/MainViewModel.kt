@@ -221,6 +221,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun threadState(tid: Long): StateFlow<LoadState<ThreadPage>> = threadLoads.state(tid)
     fun floorState(tid: Long, pid: Long): StateFlow<LoadState<FloorPage>> = floorLoads.state(tid to pid)
 
+    /** 路由滚动位置记忆：解决帖子/楼中楼评论看完返回后再进入又回到顶部的问题 */
+    private val scrollMemory = ScrollPositionMemory()
+
+    fun rememberedScroll(key: String): ScrollPosition? = scrollMemory.get(key)
+
+    fun rememberScroll(key: String, position: ScrollPosition) {
+        scrollMemory.save(key, position)
+    }
+
     fun loadHome(refresh: Boolean = false, append: Boolean = false): Job {
         if (append) {
             homePage++
@@ -354,6 +363,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _forum.value = LoadState.Loading; _thread.value = LoadState.Loading; _floor.value = LoadState.Loading
         _imageUrl.value = ""
         _message.value = null
+        // 换账号后内容与分页都变了，位置记忆一并作废，避免复位到不存在的项
+        scrollMemory.clear()
     }
 
     override fun onCleared() { server.stop(); super.onCleared() }

@@ -20,6 +20,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +61,7 @@ import androidx.wear.compose.material.TimeText
 import androidx.wear.compose.material.TimeTextDefaults
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.tiebalite.watch.ScrollPosition
 import com.tiebalite.watch.haptics.CrownScrollHelper
 import com.tiebalite.watch.haptics.CrownScrollTarget
 import com.tiebalite.watch.haptics.CrownScrollTargetRegistry
@@ -161,6 +166,49 @@ internal fun surfaceChipColors(
     secondaryContentColor = secondaryContentColor,
     iconColor = contentColor,
 )
+
+/**
+ * 带位置记忆的穿戴列表状态：离开页面时记下居中项，再次进入时精确复位
+ *
+ * 帖子楼层与楼中楼回复动辄数十上百条，看完退出再进来重新从顶部开始翻找代价很高，
+ * 因此按路由键记忆位置。两个细节：
+ * 1. 数据是异步到达的，首帧项数为 0 会把初值钳到顶部，所以列表就绪后（[contentReady]）
+ *    再补一次精确复位，保证深层位置也能落到正确项上；
+ * 2. 只在离开时写入一次，滚动过程中不做任何记录，避免高频状态写入拖慢滚动。
+ *
+ * @param memoryKey 路由键，不同帖子/楼中楼必须不同，否则会互相覆盖
+ * @param contentReady 列表数据是否已就绪（用于判定补复位时机）
+ */
+@Composable
+fun rememberPositionedListState(
+    memoryKey: String,
+    contentReady: Boolean,
+    loadPosition: (String) -> ScrollPosition?,
+    savePosition: (String, ScrollPosition) -> Unit
+): ScalingLazyListState {
+    val restored = remember(memoryKey) { loadPosition(memoryKey) }
+    val state = rememberScalingLazyListState(
+        initialCenterItemIndex = restored?.index ?: 0,
+        initialCenterItemScrollOffset = restored?.offset ?: 0
+    )
+    var applied by remember(memoryKey) { mutableStateOf(restored == null) }
+    LaunchedEffect(memoryKey, contentReady) {
+        val target = restored
+        if (!applied && target != null && contentReady) {
+            applied = true
+            state.scrollToItem(target.index, target.offset)
+        }
+    }
+    DisposableEffect(memoryKey) {
+        onDispose {
+            savePosition(
+                memoryKey,
+                ScrollPosition(state.centerItemIndex, state.centerItemScrollOffset)
+            )
+        }
+    }
+    return state
+}
 
 @Composable
 fun RotaryScalingLazyColumn(
