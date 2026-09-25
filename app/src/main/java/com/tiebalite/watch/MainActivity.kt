@@ -2,6 +2,7 @@ package com.tiebalite.watch
 
 import android.os.Bundle
 import android.view.MotionEvent
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -22,9 +23,11 @@ import androidx.lifecycle.lifecycleScope
 import androidx.wear.compose.material.Colors
 import androidx.wear.compose.material.MaterialTheme
 import com.tiebalite.watch.haptics.CrownScrollHelper
+import com.tiebalite.watch.haptics.CrownScrollTargetRegistry
 import com.tiebalite.watch.haptics.RotaryHapticManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import com.tiebalite.watch.ui.FloorScreen
 import com.tiebalite.watch.ui.ForumScreen
 import com.tiebalite.watch.ui.ForumsScreen
@@ -55,6 +58,9 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch(Dispatchers.Default) {
             RotaryHapticManager.initOplusLinearmotor(applicationContext)
         }
+
+        // 读取系统表冠滚动系数（与 HeyLauncher 同源），保证灵敏度与系统应用一致
+        CrownScrollHelper.ensureSystemScrollFactor(applicationContext)
         setContent {
             MaterialTheme(colors = TiebaColors.wearColors) {
                 val backStack = remember { mutableStateListOf<AppScreen>(AppScreen.Home) }
@@ -72,8 +78,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val crownInverted by viewModel.crownInverted.collectAsStateWithLifecycle()
-
                 androidx.wear.compose.material.SwipeToDismissBox(
                     onDismissed = {
                         if (backStack.size > 1) {
@@ -87,8 +91,7 @@ class MainActivity : ComponentActivity() {
                 ) { isBackground: Boolean ->
                     val isActive = !isBackground
                     androidx.compose.runtime.CompositionLocalProvider(
-                        com.tiebalite.watch.ui.LocalIsActiveScreen provides isActive,
-                        com.tiebalite.watch.ui.LocalCrownInverted provides crownInverted
+                        com.tiebalite.watch.ui.LocalIsActiveScreen provides isActive
                     ) {
                         val screenToRender = if (isBackground && backStack.size > 1) {
                             backStack[backStack.size - 2]
@@ -146,11 +149,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * 顶层分发事件：优先处理页面注册的表冠滚动目标，再分发给原生 View 树
+     */
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         if (CrownScrollHelper.isCrownScrollEvent(event)) {
             val delta = CrownScrollHelper.extractCrownDelta(event)
-            if (delta != 0f && com.tiebalite.watch.haptics.RotaryBus.dispatch(delta)) {
-                return true
+            if (abs(delta) > 0.001f) {
+                // 转动方向偏好（设置页可切换）：全应用唯一反相点，避免各页面各自处理造成双重取反
+                val effectiveDelta = if (viewModel.crownInverted.value) -delta else delta
+                if (CrownScrollTargetRegistry.active?.onCrownDelta(effectiveDelta) == true) {
+                    return true
+                }
             }
         }
         if (super.dispatchGenericMotionEvent(event)) {
@@ -159,6 +169,30 @@ class MainActivity : ComponentActivity() {
         val focus = currentFocus
         if (focus != null && focus.dispatchGenericMotionEvent(event)) {
             return true
+        }
+        // 表冠焦点防死锁兜底路由：当 Compose 悬浮组件夺走焦点导致原生 View 失去焦点时，直接寻址并向内部活跃列表下发
+        if (CrownScrollHelper.isCrownScrollEvent(event)) {
+            val root = window.decorView as? ViewGroup
+            if (root != null && dispatchRotaryToActiveScrollView(root, event)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun dispatchRotaryToActiveScrollView(viewGroup: ViewGroup, event: MotionEvent): Boolean {
+        for (i in 0 until viewGroup.childCount) {
+            val child = viewGroup.getChildAt(i)
+            if (child.isShown && (child is android.widget.ScrollView || child is android.widget.ListView)) {
+                if (child.dispatchGenericMotionEvent(event)) {
+                    return true
+                }
+            }
+            if (child is ViewGroup && child.isShown) {
+                if (dispatchRotaryToActiveScrollView(child, event)) {
+                    return true
+                }
+            }
         }
         return false
     }

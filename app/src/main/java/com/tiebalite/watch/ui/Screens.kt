@@ -2,7 +2,6 @@ package com.tiebalite.watch.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -32,12 +31,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -48,7 +44,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.foundation.lazy.items
@@ -65,7 +60,8 @@ import coil.request.ImageRequest
 import com.tiebalite.watch.LoadState
 import com.tiebalite.watch.MainViewModel
 import com.tiebalite.watch.haptics.CrownScrollHelper
-import com.tiebalite.watch.haptics.RotaryAccumulator
+import com.tiebalite.watch.haptics.CrownScrollTarget
+import com.tiebalite.watch.haptics.CrownScrollTargetRegistry
 import com.tiebalite.watch.haptics.RotaryHapticManager
 import com.tiebalite.watch.model.*
 import kotlinx.coroutines.launch
@@ -81,13 +77,13 @@ fun HomeScreen(
 ) {
     val credentials by vm.credentials.collectAsStateWithLifecycle()
     val state by vm.home.collectAsStateWithLifecycle()
-    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(credentials.bduss, credentials.stoken) {
         if (credentials.bduss.isNotBlank()) vm.loadHome()
     }
     val threads = remember(state) { validItems((state as? LoadState.Ready)?.value.orEmpty()) { it.id } }
+    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val isLoggedIn = credentials.bduss.isNotBlank()
     val isRefreshing = (state as? LoadState.Ready)?.refreshing == true
 
@@ -332,11 +328,12 @@ fun SettingsScreen(vm: MainViewModel) {
                     false to ("自然方向" to "顺时针向下浏览"),
                     true to ("反向滚动" to "顺时针向上回退"),
                 ).forEach { (inverted, labels) ->
+                    val tick = rememberHapticTick()
                     SelectableChip(
                         selected = crownInverted == inverted,
                         onClick = {
                             vm.setCrownInverted(inverted)
-                            RotaryHapticManager.performScrollTick(null, null)
+                            tick()
                         },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text(labels.first, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -426,11 +423,11 @@ fun ForumScreen(vm: MainViewModel, name: String, onThread: (Long) -> Unit, onIma
     val flow = remember(vm, name) { vm.forumState(name) }
     val state by flow.collectAsStateWithLifecycle()
     val credentials by vm.credentials.collectAsStateWithLifecycle()
-    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val scope = rememberCoroutineScope()
     LaunchedEffect(name, credentials.bduss, credentials.stoken) { vm.loadForum(name) }
     val page = (state as? LoadState.Ready)?.value
     val threads = remember(page) { validItems(page?.threads.orEmpty()) { it.id } }
+    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     RotaryScalingLazyColumn(state = listState) {
         item("title") { PageTitle("${name}吧", "社区 · 最新话题") }
         loadStatus(state) { vm.loadForum(name, true) }
@@ -455,11 +452,11 @@ fun ThreadScreen(vm: MainViewModel, tid: Long, onFloor: (Long) -> Unit, onImage:
     val state by flow.collectAsStateWithLifecycle()
     val credentials by vm.credentials.collectAsStateWithLifecycle()
     val fontSize by vm.fontSize.collectAsStateWithLifecycle()
-    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val scope = rememberCoroutineScope()
     LaunchedEffect(tid, credentials.bduss, credentials.stoken) { vm.loadThread(tid) }
     val page = (state as? LoadState.Ready)?.value
     val posts = remember(page) { validItems(page?.posts.orEmpty()) { it.id } }
+    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val chunkCache = remember { mutableMapOf<Long, List<String>>() }
     val chunkedPosts = remember(posts) {
         posts.map { post ->
@@ -543,11 +540,11 @@ fun FloorScreen(vm: MainViewModel, tid: Long, pid: Long) {
     val state by flow.collectAsStateWithLifecycle()
     val credentials by vm.credentials.collectAsStateWithLifecycle()
     val fontSize by vm.fontSize.collectAsStateWithLifecycle()
-    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val scope = rememberCoroutineScope()
     LaunchedEffect(tid, pid, credentials.bduss, credentials.stoken) { vm.loadFloor(tid, pid) }
     val page = (state as? LoadState.Ready)?.value
     val replies = remember(page) { validItems(page?.posts.orEmpty()) { it.id } }
+    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
 
     RotaryScalingLazyColumn(state = listState) {
         item("title") { PageTitle("楼中楼", "继续对话") }
@@ -799,6 +796,24 @@ private fun <T> ScalingLazyListScope.loadStatus(
     }
 }
 
+/**
+ * 表冠旋转缩放曲线（指数缩放，约 5-6 档平滑遍历 1.0x - 4.0x）
+ *
+ * @param detents 表冠物理档位数（已经表冠管线线性标定：12 单位 = 一档 = 64px）
+ */
+private fun calculateRotaryZoom(
+    currentScale: Float,
+    detents: Float
+): Float {
+    if (abs(detents) < 0.0001f) return currentScale
+    val zoomFactor = if (detents > 0f) {
+        1f + (abs(detents) * 0.28f).coerceAtMost(0.8f)
+    } else {
+        1f / (1f + (abs(detents) * 0.28f).coerceAtMost(0.8f))
+    }
+    return (currentScale * zoomFactor).coerceIn(1f, 4f)
+}
+
 @Composable
 fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
     val url by vm.imageUrl.collectAsStateWithLifecycle()
@@ -810,33 +825,24 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
     val context = LocalContext.current
     val view = LocalView.current
     val isActiveScreen = LocalIsActiveScreen.current
-    val crownInverted = LocalCrownInverted.current
-    val focusRequester = remember { FocusRequester() }
-    val density = androidx.compose.ui.platform.LocalDensity.current.density
-    val rotaryAccumulator = remember(context, view, density) {
-        RotaryAccumulator(RotaryAccumulator.DEFAULT_THRESHOLD * density) { RotaryHapticManager.performScrollTick(context, view) }
-    }
 
-    // 统一缩放与震动派发逻辑，全面对齐全局标准震动参数与防抖门限
-    fun applyZoomDelta(pixelDelta: Float): Boolean {
-        val effectiveDelta = if (crownInverted) -pixelDelta else pixelDelta
-        if (abs(effectiveDelta) > 0.001f) {
-            val oldScale = scale
-            val newScale = CrownScrollHelper.calculateRotaryZoom(scale, effectiveDelta)
-            if (newScale != oldScale) {
-                scale = newScale
-                if (newScale <= 1f) {
-                    offsetX = 0f
-                    offsetY = 0f
-                }
-                rotaryAccumulator.onDelta(effectiveDelta)
-                if ((newScale == 1f && oldScale > 1f) || (newScale == 4f && oldScale < 4f)) {
-                    RotaryHapticManager.performBoundaryFeedback(context, view)
-                }
+    // 统一缩放与震动派发逻辑：位移按表冠管线线性标定（12 单位 = 一档 = 64px）换算为档位，
+    // 振感走调速档位门限（每物理档位恰好一振），与滚动页 24px 门限并列构成全应用统一振感节奏。
+    // 触边（1.0x / 4.0x）静默钳制，不响任何振感（对齐表冠管线的边界产品决策）
+    fun applyZoomDelta(rawDelta: Float): Boolean {
+        if (abs(rawDelta) <= 0.001f) return false
+        val detents = CrownScrollHelper.normalizeToPixels(rawDelta) / CrownScrollHelper.DEFAULT_STEP_PIXELS
+        val oldScale = scale
+        val newScale = calculateRotaryZoom(scale, detents)
+        if (newScale != oldScale) {
+            scale = newScale
+            if (newScale <= 1f) {
+                offsetX = 0f
+                offsetY = 0f
             }
-            return true
+            CrownScrollHelper.dispatchAdjustTick(rawDelta, context, view)
         }
-        return false
+        return true
     }
 
     // 内存硬约束：全局单图最大采样/解码尺寸限制为 466px（对齐手表 466x466 屏幕）
@@ -854,39 +860,23 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
             .build()
     }
 
-    // 焦点自动找回（Lifecycle Self-Healing）：在页面恢复 RESUMED 状态时主动调度 requestFocus
-    LifecycleResumeEffect(isActiveScreen) {
-        if (isActiveScreen) {
-            try {
-                focusRequester.requestFocus()
-            } catch (_: Throwable) {}
-        }
-        onPauseOrDispose {}
-    }
-
-    // 绑定物理表冠总线：旋转即时缩放 + 门限防抖震动反馈
-    DisposableEffect(originalUrl, context, view, isActiveScreen, crownInverted) {
+    // 表冠滚动目标注册：Activity 顶层管线（正/反相偏好后）直接寻址本页缩放
+    // （线性标定换档 + 每档齿轮微振），替代依赖原生焦点存活的旧通路
+    DisposableEffect(originalUrl, context, view, isActiveScreen) {
         if (!isActiveScreen) {
             return@DisposableEffect onDispose {}
         }
-        val unregister = com.tiebalite.watch.haptics.RotaryBus.register { rawDelta ->
-            val pixelDelta = CrownScrollHelper.scaleDeltaToPixels(context, rawDelta)
-            applyZoomDelta(pixelDelta)
+        val target = CrownScrollTarget { delta ->
+            applyZoomDelta(delta)
         }
-        onDispose {
-            unregister()
-        }
+        CrownScrollTargetRegistry.activate(target)
+        onDispose { CrownScrollTargetRegistry.deactivate(target) }
     }
 
     Box(
         Modifier
             .fillMaxSize()
             .background(TiebaColors.Background)
-            .focusRequester(focusRequester)
-            .focusable()
-            .onRotaryScrollEvent { event ->
-                applyZoomDelta(event.verticalScrollPixels)
-            }
             .pointerInput(originalUrl) {
                 // 手势优先级状态机：全屏图片缩放预览组件与 SwipeToDismissBox 手势冲突隔离
                 // 1. 当图片放大（scale > 1.0f）或平移（Pan）时，完全消费触摸事件，禁止向外冒泡给系统返回手势
@@ -979,7 +969,8 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                 scale = 1f
                 offsetX = 0f
                 offsetY = 0f
-                RotaryHapticManager.performBoundaryFeedback(context, view)
+                // 复位确认振感（对齐表冠管线的成功确认通道）
+                RotaryHapticManager.performSuccessFeedback(context)
             },
             onBack = onBack,
             modifier = Modifier.align(Alignment.BottomCenter)

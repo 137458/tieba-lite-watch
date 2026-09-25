@@ -19,23 +19,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.foundation.focusable
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -47,7 +38,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumnDefaults
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
@@ -64,17 +54,19 @@ import androidx.wear.compose.material.TimeText
 import androidx.wear.compose.material.TimeTextDefaults
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import com.tiebalite.watch.haptics.InertialCrownScroller
-import com.tiebalite.watch.haptics.RotaryBus
+import com.tiebalite.watch.haptics.CrownScrollHelper
+import com.tiebalite.watch.haptics.CrownScrollTarget
+import com.tiebalite.watch.haptics.CrownScrollTargetRegistry
 import com.tiebalite.watch.haptics.RotaryHapticManager
 import com.tiebalite.watch.model.Media
 import com.tiebalite.watch.model.MediaType
 import com.tiebalite.watch.model.ThreadSummary
 
 val LocalIsActiveScreen = compositionLocalOf { true }
-val LocalCrownInverted = staticCompositionLocalOf { false }
 
-/** 点击时刻的一次瞬态齿轮触感确认，延续原有按压触觉反馈 */
+/**
+ * 点击时刻的一次瞬态齿轮触感确认，延续原有按压触觉反馈
+ */
 @Composable
 internal fun rememberHapticTick(): () -> Unit {
     val context = LocalContext.current
@@ -103,72 +95,30 @@ fun RotaryScalingLazyColumn(
     content: ScalingLazyListScope.() -> Unit
 ) {
     val isActiveScreen = LocalIsActiveScreen.current
-    val crownInverted = LocalCrownInverted.current
-    val focusRequester = remember { FocusRequester() }
     val context = LocalContext.current
-    val view = LocalView.current
-    val coroutineScope = rememberCoroutineScope()
 
-    val inertialScroller = remember(state, context, view, coroutineScope) {
-        InertialCrownScroller(coroutineScope, state, context, view)
-    }
-
-    // 焦点自动找回（Lifecycle Self-Healing）：在页面恢复 RESUMED 状态时主动调度 requestFocus
-    LifecycleResumeEffect(isActiveScreen) {
-        if (isActiveScreen) {
-            try {
-                focusRequester.requestFocus()
-            } catch (_: Throwable) {}
-        }
-        onPauseOrDispose {}
-    }
-
-    DisposableEffect(inertialScroller, isActiveScreen, crownInverted) {
+    // 表冠滚动目标注册：Activity 顶层管线（正/反相偏好后）直接寻址本页滚动
+    // （线性步进 + 24px 门限齿轮微振 + 松冠惯性滑动），替代依赖原生焦点存活的旧通路 ——
+    // 后者在焦点迁移或 SwipeToDismiss 过渡期会使事件丢失，造成表冠无响应、无振感。
+    // 仅前台页面持有目标：过渡期背景页保持注销，避免旧页面误抢当前前台的事件流。
+    DisposableEffect(state, context, isActiveScreen) {
         if (!isActiveScreen) {
             return@DisposableEffect onDispose {}
         }
-        val unregister = RotaryBus.register { delta ->
-            val effectiveDelta = if (crownInverted) -delta else delta
-            inertialScroller.onCrownDelta(effectiveDelta)
+        val target = CrownScrollTarget { delta ->
+            CrownScrollHelper.dispatchScroll(delta, state, context)
             true
         }
-        onDispose {
-            unregister()
-            inertialScroller.cancelFling()
-        }
-    }
-
-    LaunchedEffect(state.isScrollInProgress) {
-        if (state.isScrollInProgress && !inertialScroller.isFlinging) {
-            inertialScroller.cancelFling()
-        }
+        CrownScrollTargetRegistry.activate(target)
+        onDispose { CrownScrollTargetRegistry.deactivate(target) }
     }
 
     BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .pointerInput(inertialScroller) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                        if (event.changes.any { it.pressed }) {
-                            inertialScroller.cancelFling()
-                        }
-                    }
-                }
-            }
+        modifier = modifier.fillMaxSize()
     ) {
         val safeInset = maxWidth * 0.105f
         ScalingLazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .focusRequester(focusRequester)
-                .focusable()
-                .onRotaryScrollEvent { event ->
-                    val effectiveDelta = if (crownInverted) -event.verticalScrollPixels else event.verticalScrollPixels
-                    inertialScroller.onCrownDelta(effectiveDelta)
-                    true
-                },
+            modifier = Modifier.fillMaxSize(),
             state = state,
             contentPadding = PaddingValues(start = safeInset, end = safeInset, top = maxHeight * 0.20f, bottom = maxHeight * 0.30f),
             horizontalAlignment = Alignment.CenterHorizontally,
