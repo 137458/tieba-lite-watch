@@ -80,4 +80,45 @@ class ReadingBlocksTest {
         assertEquals(result1[1].second, result2[1].second)
         assertEquals(1, result2[2].second.size)
     }
+
+    // ---- 表情占位与分块的配合（正文占位标记按出现顺序还原为表情） ----
+
+    private val emojiA = com.tiebalite.watch.model.Emoji("image_emoticon27", "狂汗")
+    private val emojiB = com.tiebalite.watch.model.Emoji("image_emoticon4", "啊")
+    private val token = com.tiebalite.watch.proto.TiebaProto.EMOJI_TOKEN
+
+    @Test
+    fun assignChunkEmojisDistributesInOrderAcrossChunks() {
+        val chunks = listOf("前文${token}中间${token}", "尾段${token}")
+        val assigned = assignChunkEmojis(chunks, listOf(emojiA, emojiB, emojiA))
+        assertEquals(listOf(listOf(emojiA, emojiB), listOf(emojiA)), assigned)
+    }
+
+    @Test
+    fun assignChunkEmojisReturnsEmptyWithoutEmojis() {
+        val chunks = listOf("a${token}b", "c")
+        assertEquals(
+            listOf(emptyList<com.tiebalite.watch.model.Emoji>(), emptyList<com.tiebalite.watch.model.Emoji>()),
+            assignChunkEmojis(chunks, emptyList())
+        )
+    }
+
+    @Test
+    fun assignChunkEmojisClampsWhenTokensExceedEmojis() {
+        val assigned = assignChunkEmojis(listOf("$token", "$token"), listOf(emojiA))
+        assertEquals(listOf(listOf(emojiA), emptyList<com.tiebalite.watch.model.Emoji>()), assigned)
+    }
+
+    @Test
+    fun buildEmojiAnnotatedReplacesTokensInOrder() {
+        // 占位标记依次消费表情列表：文字段保留，标签按占位顺序插入
+        assertEquals("前狂汗后啊", buildEmojiAnnotated("前${token}后${token}", listOf(emojiA, emojiB)).text)
+    }
+
+    @Test
+    fun buildEmojiAnnotatedFallsBackWhenPlaceholdersExhausted() {
+        // 占位不足（分块缓存复用等异常路径）时退化为"[表情]"文字而非生僻豆腐块
+        assertEquals("狂汗[表情]", buildEmojiAnnotated("$token$token", listOf(emojiA)).text)
+        assertEquals("[表情]纯文本", buildEmojiAnnotated("${token}纯文本", emptyList()).text)
+    }
 }

@@ -32,6 +32,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,10 +62,82 @@ import com.tiebalite.watch.haptics.CrownScrollTarget
 import com.tiebalite.watch.haptics.CrownScrollTargetRegistry
 import com.tiebalite.watch.haptics.RotaryHapticManager
 import com.tiebalite.watch.model.Media
+import com.tiebalite.watch.model.Emoji
 import com.tiebalite.watch.model.MediaType
 import com.tiebalite.watch.model.ThreadSummary
 
 val LocalIsActiveScreen = compositionLocalOf { true }
+
+/**
+ * 正文内联表情图：与文字同排混流，高度跟随当前字号
+ *
+ * 表情资源来自贴吧 CDN，解码上限按 2 倍屏幕密度预留，尺寸随正文缩放，
+ * 高度按行高 1.15 倍对齐文字基线区域，避免撑破行距。
+ */
+@Composable
+fun InlineEmoji(emoji: Emoji, fontSize: Int) {
+    val context = LocalContext.current
+    val request = remember(emoji.url, context) {
+        ImageRequest.Builder(context)
+            .data(emoji.url)
+            .size(96, 96)
+            .crossfade(false)
+            .build()
+    }
+    val side = (fontSize * 1.15f).dp
+    AsyncImage(
+        model = request,
+        contentDescription = emoji.label,
+        modifier = Modifier
+            .size(side)
+            .padding(horizontal = 1.dp),
+        contentScale = ContentScale.Fit
+    )
+}
+
+/**
+ * 正文排版：把表情占位标记换成内联表情图，普通文字保持原样
+ *
+ * 无表情时直接走纯文本路径，不产生额外的 AnnotatedString 分配。
+ */
+@Composable
+fun PostBodyText(
+    content: String,
+    placeholders: List<Emoji>,
+    fontSize: Int,
+    lineHeightMultiplier: Float = 1.55f,
+    modifier: Modifier = Modifier
+) {
+    val lineHeight = (fontSize * lineHeightMultiplier).sp
+    // 有占位标记就必须走内联路径，即使 placeholders 意外为空（分块缓存复用等异常），
+    // 否则私用区字符会以纯文本渲染成生僻豆腐块
+    if (placeholders.isEmpty() && !content.contains(com.tiebalite.watch.proto.TiebaProto.EMOJI_TOKEN)) {
+        Text(
+            text = content.trim(),
+            fontSize = fontSize.sp,
+            lineHeight = lineHeight,
+            color = TiebaColors.TextPrimary,
+            modifier = modifier.fillMaxWidth()
+        )
+        return
+    }
+    val annotated = remember(content, placeholders) { buildEmojiAnnotated(content, placeholders) }
+    val emojiSize = (fontSize * 1.15f).sp
+    Text(
+        text = annotated,
+        fontSize = fontSize.sp,
+        lineHeight = lineHeight,
+        color = TiebaColors.TextPrimary,
+        inlineContent = placeholders.associate { emoji ->
+            emoji.name to InlineTextContent(
+                Placeholder(width = emojiSize, height = emojiSize, placeholderVerticalAlign = PlaceholderVerticalAlign.Center)
+            ) {
+                InlineEmoji(emoji, fontSize)
+            }
+        },
+        modifier = modifier.fillMaxWidth()
+    )
+}
 
 /**
  * 点击时刻的一次瞬态齿轮触感确认，延续原有按压触觉反馈

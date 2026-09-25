@@ -286,61 +286,73 @@ object TiebaProto {
         return Media(safeCover, safeCover, width, height, MediaType.VIDEO)
     }
 
-    private data class Content(val text: String, val media: Media?, val videoCover: String)
-    /**
-     * 表情块字段观测探针（诊断用）：type 2/11 内容块解码时上报全部字段，
-     * 真机用 adb logcat -s TiebaEmoji 抓取，确认表情名与 CDN 地址的实际字段布局后再定渲染方案。
-     */
-    internal var emojiPieceProbe: ((String) -> Unit)? = null
+    private data class Content(
+        val text: String,
+        val media: Media?,
+        val videoCover: String,
+        val emoji: Emoji? = null
+    )
 
-    private fun probeEmojiPiece(
-        type: Long, text: String, link: String, cover: String, small: String,
-        big: String, original: String, size: String, unknown: String
-    ) {
-        val line = "type=$type text=[$text] link=[$link] cover=[$cover] small=[$small] " +
-            "big=[$big] original=[$original] size=[$size] unknown=[$unknown]"
-        emojiPieceProbe?.invoke(line)
-        try {
-            android.util.Log.d("TiebaEmoji", line)
-        } catch (_: Throwable) {
-            // JVM 单测环境无 android.util.Log，忽略
-        }
+    /**
+     * 表情内联占位标记：正文里单个 BMP 私用区字符。
+     *
+     * 表情块是独立的内容块，正文由多个块拼接而成，因此在块内留下占位标记，
+     * 渲染时按出现顺序换回表情图，才能保住文字与表情的原始前后关系。
+     * 私用区字符不会被正常文本命中，且是单个 UTF-16 单元，不会在分块时被拆断。
+     */
+    const val EMOJI_TOKEN = '\uE000'
+
+    /** 表情图 CDN 根地址（真机探针确认 protobuf 内不含图片地址，由文件名拼接） */
+    private const val EMOJI_CDN = "https://tb2.bdstatic.com/tb/editor/images/client/"
+
+    /** 表情文件名白名单：字母数字下划线，长度受限，杜绝异常数据拼出任意地址 */
+    private val emojiNamePattern = Regex("""^[A-Za-z0-9_]{1,64}$""")
+
+    /**
+     * 由表情文件名构造结构化表情。
+     *
+     * 真机 `TiebaEmoji` 探针确认：type=2 内容块的 text 就是表情文件名（无 .png 后缀，
+     * 形如 image_emoticon27；旧表情无数字后缀，即 image_emoticon）；中文名在 field 11；
+     * link/cover/small/big/original 全部为空，图片地址必须自行拼接。
+     */
+    fun emojiFromPiece(name: String, label: String): Emoji? {
+        val safeName = name.trim()
+        if (!emojiNamePattern.matches(safeName)) return null
+        return Emoji(
+            name = safeName,
+            label = label.trim().ifBlank { safeName },
+            url = "$EMOJI_CDN$safeName.png"
+        )
     }
 
     private fun decodeContent(reader: ProtoReader): Content {
         var type = 0L; var text = ""; var link = ""; var cover = ""; var small = ""; var big = ""; var original = ""; var size = ""
-        val unknownFields = StringBuilder()
+        var emojiLabel = ""
         while (!reader.isEnd()) {
             val tag = reader.tag()
             when (tag.field) {
                 1 -> type = reader.varint(); 2 -> text = reader.string(); 3 -> link = reader.string(); 4 -> cover = reader.string()
                 5 -> size = reader.string(); 8 -> small = reader.string(); 9 -> big = reader.string(); 25 -> original = reader.string()
-                else -> when (tag.wireType) {
-                    0 -> unknownFields.append("f${tag.field}=${reader.varint()} ")
-                    2 -> {
-                        val raw = reader.messageBytes()
-                        val printable = raw.toString(Charsets.UTF_8)
-                            .takeIf { s -> s.isNotEmpty() && s.none { it.isISOControl() && it != '\n' } }
-                            ?.take(80)
-                        unknownFields.append("f${tag.field}=")
-                            .append(printable ?: "${raw.size}B").append(' ')
-                    }
-                    else -> reader.skip(tag.wireType)
-                }
+                // field 11 = 表情中文名（探针实证）；必须单独取用，不能混入 text——
+                // 部分楼层的 text 与中文名完全一致，追加会导致正文重复一遍表情名
+                11 -> emojiLabel = reader.string()
+                else -> reader.skip(tag.wireType)
             }
         }
         val dimensions = size.split(',').mapNotNull(String::toIntOrNull)
         val width = dimensions.getOrElse(0) { 0 }; val height = dimensions.getOrElse(1) { 0 }
-        if (type == 2L || type == 11L || text.contains("#(")) {
-            probeEmojiPiece(type, text, link, cover, small, big, original, size, unknownFields.toString().trim())
-        }
         return when (type) {
             3L, 20L -> {
                 val candidate = original.ifBlank { big.ifBlank { small } }
                 Content("", Media(toOriginalImageUrl(candidate), toOriginalImageUrl(small.ifBlank { candidate }), width, height), "")
             }
             5L -> Content("暂不支持手表播放", null, normalizeMediaUrl(cover))
-            2L, 11L -> Content(if (text.isBlank()) "" else "[表情]", null, "")
+            // 表情块：正文位置插入占位标记，正文之外单独携带表情数据供内联渲染
+            2L, 11L -> {
+                val emoji = emojiFromPiece(text, emojiLabel)
+                if (emoji == null) Content(if (text.isBlank()) "" else "[表情]", null, "")
+                else Content(EMOJI_TOKEN.toString(), null, "", emoji)
+            }
             else -> Content(text.ifBlank { link }, null, "")
         }
     }
@@ -348,11 +360,16 @@ object TiebaProto {
     private fun decodePost(reader: ProtoReader, users: Map<Long, User>, tid: Long): Post {
         var id = 0L; var floor = 0; var created = 0L; var authorId = 0L; var replies = 0; var videoCover = ""
         val text = StringBuilder(); val media = mutableListOf<Media>(); val subPosts = mutableListOf<SubPost>()
+        val emojis = mutableListOf<Emoji>()
         while (!reader.isEnd()) {
             val tag = reader.tag()
             when (tag.field) {
                 1 -> id = reader.varint(); 3 -> floor = reader.varint().toInt(); 4 -> created = reader.varint()
-                5 -> decodeContent(reader.message()).also { text.append(it.text); it.media?.let(media::add); if (it.videoCover.isNotEmpty()) videoCover = it.videoCover }
+                5 -> decodeContent(reader.message()).also {
+                    text.append(it.text); it.media?.let(media::add)
+                    it.emoji?.let(emojis::add)
+                    if (it.videoCover.isNotEmpty()) videoCover = it.videoCover
+                }
                 13 -> replies = reader.varint().toInt()
                 15 -> {
                     val wrapper = reader.message()
@@ -363,20 +380,23 @@ object TiebaProto {
                 else -> reader.skip(tag.wireType)
             }
         }
-        return Post(id, tid, users[authorId] ?: User(id = authorId), text.toString(), floor, created, replies, media, subPosts, videoCover)
+        return Post(id, tid, users[authorId] ?: User(id = authorId), text.toString(), floor, created, replies, media, subPosts, videoCover, emojis)
     }
 
     private fun decodeSubPost(reader: ProtoReader, tid: Long, pid: Long, users: Map<Long, User>): SubPost {
         var id = 0L; var authorId = 0L; var author = User(); var floor = 0; var created = 0L; val text = StringBuilder()
+        val emojis = mutableListOf<Emoji>()
         while (!reader.isEnd()) {
             val tag = reader.tag()
             when (tag.field) {
-                1 -> id = reader.varint(); 2 -> text.append(decodeContent(reader.message()).text); 3 -> created = reader.varint()
+                1 -> id = reader.varint()
+                2 -> decodeContent(reader.message()).also { text.append(it.text); it.emoji?.let(emojis::add) }
+                3 -> created = reader.varint()
                 4 -> authorId = reader.varint(); 6 -> floor = reader.varint().toInt(); 7 -> author = decodeUser(reader.message())
                 else -> reader.skip(tag.wireType)
             }
         }
         if (authorId > 0) author = users[authorId] ?: author.copy(id = authorId)
-        return SubPost(id, pid, tid, author, text.toString(), floor, created)
+        return SubPost(id, pid, tid, author, text.toString(), floor, created, emojis)
     }
 }

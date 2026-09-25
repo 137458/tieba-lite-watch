@@ -19,6 +19,23 @@ data class Media(
     val type: MediaType = MediaType.IMAGE,
 )
 
+/**
+ * 贴吧表情（正文内联表情图）
+ *
+ * 字段布局由真机 `TiebaEmoji` 探针确认：type=2 内容块的 text 即表情文件名（无 .png 后缀，
+ * 形如 image_emoticon27，旧表情无数字后缀），中文名在 field 11，protobuf 内所有 CDN 字段均为空，
+ * 因此图片地址由文件名自行拼接。
+ *
+ * @param name 表情文件名，同时用作内联渲染的占位标记
+ * @param label 中文名（如 狂汗 / 呵呵），缺失时回退为 name
+ * @param url 表情图 CDN 地址
+ */
+data class Emoji(
+    val name: String,
+    val label: String = name,
+    val url: String = "",
+)
+
 data class Forum(
     val id: Long = 0,
     val name: String = "",
@@ -51,6 +68,7 @@ data class SubPost(
     val content: String = "",
     val floor: Int = 0,
     val createdAt: Long = 0,
+    val emojis: List<Emoji> = emptyList(),
 )
 
 data class Post(
@@ -64,6 +82,7 @@ data class Post(
     val media: List<Media> = emptyList(),
     val subPosts: List<SubPost> = emptyList(),
     val videoCover: String = "",
+    val emojis: List<Emoji> = emptyList(),
 )
 
 data class ForumPage(val forum: Forum = Forum(), val threads: List<ThreadSummary> = emptyList(), val hasMore: Boolean = false, val currentPage: Int = 1)

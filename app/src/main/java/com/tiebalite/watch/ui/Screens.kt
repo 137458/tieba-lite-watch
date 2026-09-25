@@ -64,6 +64,7 @@ import com.tiebalite.watch.haptics.CrownScrollTarget
 import com.tiebalite.watch.haptics.CrownScrollTargetRegistry
 import com.tiebalite.watch.haptics.RotaryHapticManager
 import com.tiebalite.watch.model.*
+import com.tiebalite.watch.model.Emoji
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -460,7 +461,9 @@ fun ThreadScreen(vm: MainViewModel, tid: Long, onFloor: (Long) -> Unit, onImage:
     val chunkCache = remember { mutableMapOf<Long, List<String>>() }
     val chunkedPosts = remember(posts) {
         posts.map { post ->
-            post to chunkCache.getOrPut(post.id) { chunkPostContent(post.content, limit = 360) }
+            val chunks = chunkCache.getOrPut(post.id) { chunkPostContent(post.content, limit = 360) }
+            // 表情占位按分块顺序切片：任意切分点都能还原出正确的图文对应关系
+            post to (chunks to assignChunkEmojis(chunks, post.emojis))
         }
     }
 
@@ -470,13 +473,15 @@ fun ThreadScreen(vm: MainViewModel, tid: Long, onFloor: (Long) -> Unit, onImage:
         if (page != null && posts.isEmpty()) item("empty") { ReadingNote("暂无楼层内容") }
 
         // 长贴文本切片分块（Card Chunking）：每 300~500 字拆分独立卡片懒加载，杜绝单组件超大排版掉帧
-        chunkedPosts.forEach { (post, chunks) ->
+        chunkedPosts.forEach { (post, payload) ->
+            val (chunks, emojiChunks) = payload
             if (chunks.size <= 1) {
                 item("post:${post.id}") {
                     PostCard(
                         post = post,
                         fontSize = fontSize,
                         contentOverride = chunks.firstOrNull(),
+                        chunkEmojis = emojiChunks.firstOrNull().orEmpty(),
                         chunkConfig = ChunkConfig.Single,
                         onFloor = onFloor,
                         onImage = onImage
@@ -489,6 +494,7 @@ fun ThreadScreen(vm: MainViewModel, tid: Long, onFloor: (Long) -> Unit, onImage:
                         post = post,
                         fontSize = fontSize,
                         contentOverride = chunks[0],
+                        chunkEmojis = emojiChunks[0],
                         chunkConfig = ChunkConfig(index = 0, total = chunks.size, showAuthorHeader = true, showMediaAndFooter = false),
                         onFloor = onFloor,
                         onImage = onImage
@@ -501,6 +507,7 @@ fun ThreadScreen(vm: MainViewModel, tid: Long, onFloor: (Long) -> Unit, onImage:
                             post = post,
                             fontSize = fontSize,
                             contentOverride = chunks[i],
+                            chunkEmojis = emojiChunks[i],
                             chunkConfig = ChunkConfig(index = i, total = chunks.size, showAuthorHeader = false, showMediaAndFooter = false),
                             onFloor = onFloor,
                             onImage = onImage
@@ -514,6 +521,7 @@ fun ThreadScreen(vm: MainViewModel, tid: Long, onFloor: (Long) -> Unit, onImage:
                         post = post,
                         fontSize = fontSize,
                         contentOverride = chunks[lastIdx],
+                        chunkEmojis = emojiChunks[lastIdx],
                         chunkConfig = ChunkConfig(index = lastIdx, total = chunks.size, showAuthorHeader = false, showMediaAndFooter = true),
                         onFloor = onFloor,
                         onImage = onImage
@@ -588,6 +596,7 @@ private fun PostCard(
     post: Post,
     fontSize: Int,
     contentOverride: String? = null,
+    chunkEmojis: List<Emoji> = post.emojis,
     chunkConfig: ChunkConfig = ChunkConfig.Single,
     onFloor: (Long) -> Unit,
     onImage: (String) -> Unit
@@ -666,15 +675,13 @@ private fun PostCard(
             }
         }
 
-        // 正文内容：自然连贯文本流排版，行高 1.55 倍，杜绝生硬截断
+        // 正文内容：自然连贯文本流排版，行高 1.55 倍，表情按占位标记内联混排，杜绝生硬截断
         if (displayContent.isNotBlank()) {
-            val lineHeight = (fontSize * 1.55f).sp
-            Text(
-                text = displayContent.trim(),
-                fontSize = fontSize.sp,
-                lineHeight = lineHeight,
-                color = TiebaColors.TextPrimary,
-                modifier = Modifier.fillMaxWidth()
+            PostBodyText(
+                content = displayContent,
+                placeholders = chunkEmojis,
+                fontSize = fontSize,
+                lineHeightMultiplier = 1.55f
             )
         }
 
@@ -757,13 +764,11 @@ private fun SubPostCard(
         }
 
         if (post.content.isNotBlank()) {
-            val lineHeight = (fontSize * 1.50f).sp
-            Text(
-                text = post.content.trim(),
-                fontSize = fontSize.sp,
-                lineHeight = lineHeight,
-                color = TiebaColors.TextPrimary,
-                modifier = Modifier.fillMaxWidth()
+            PostBodyText(
+                content = post.content,
+                placeholders = post.emojis,
+                fontSize = fontSize,
+                lineHeightMultiplier = 1.50f
             )
         }
     }
