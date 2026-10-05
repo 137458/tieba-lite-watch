@@ -7,7 +7,7 @@
 - 环境：JDK 17、Android SDK 34
 - 单元测试：`./gradlew testDebugUnitTest`
 - Release 包：`./gradlew assembleRelease`
-- 完成标准 = 编译（改动逻辑时含测试）通过。
+- 完成标准 = 编译与单元测试通过，并按 `ENGINEERING.md`「Agent」节完成汇报。
 
 ## 项目约定（硬约束）
 
@@ -20,5 +20,6 @@
 
 | 何时读 | 文档 |
 |---|---|
+| 动代码前（State/Network/Error/Coroutine/Proto/Agent 硬约束） | `ENGINEERING.md` |
 | 性能专题 | `docs/watch-performance.md` |
 | 更新日志 | `CHANGELOG.md` |
