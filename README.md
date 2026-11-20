@@ -16,7 +16,7 @@
   - 贴吧主页、帖子详情及楼中楼全面支持多页增量追加加载与去重。
   - 长贴支持一键平滑返回顶部与正文字号切换（14sp / 16sp / 18sp）。
 - 穿戴级轻量化架构：
-  - 剥离 ExoPlayer 视频与 WebView 等重模块，依赖仅保留 OkHttp、Retrofit、Coil 与 Wear Compose，Release 包体保持轻量。
+  - 剥离 ExoPlayer 视频与 WebView 等重模块，依赖仅保留 OkHttp、Retrofit、Coil、DataStore Preferences 与 Wear Compose，Release 包体保持轻量。
   - 全局 Coil 注入专属防盗链 Referer，单图采样与解码硬限制为 466px 防止 OOM。
 - 局域网无缝配网：
   - 手表端内置极简纯 Kotlin 二维码生成器，居中直绘配网二维码，手机一扫即开。
