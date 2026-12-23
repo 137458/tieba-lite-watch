@@ -25,29 +25,44 @@ class QrCode private constructor(
     }
 
     companion object {
+        private data class BlockGroup(val count: Int, val dataCodewords: Int)
+
+        private data class EccBlocks(
+            val eccCodewordsPerBlock: Int,
+            val groups: List<BlockGroup>
+        ) {
+            val dataCodewords: Int get() = groups.sumOf { it.count * it.dataCodewords }
+            val totalBlocks: Int get() = groups.sumOf { it.count }
+        }
+
+        private fun group(count: Int, dataCodewords: Int) = BlockGroup(count, dataCodewords)
+        private fun blocks(eccCodewordsPerBlock: Int, vararg groups: BlockGroup) =
+            EccBlocks(eccCodewordsPerBlock, groups.toList())
+
         /**
          * 将文本内容编码为二维码点阵
          */
         fun encodeText(text: String, ecc: Ecc = Ecc.LOW): QrCode {
             val bytes = text.toByteArray(Charsets.UTF_8)
+            val usesUtf8Eci = text.any { it.code > 0x7F }
+            val eciBitCount = if (usesUtf8Eci) 12 else 0
             val bitBuffer = BitBuffer()
+            val selectedVersion = (1..10).firstOrNull { version ->
+                val countBits = if (version <= 9) 8 else 16
+                bytes.size < (1 shl countBits) &&
+                    4L + countBits + eciBitCount + bytes.size.toLong() * 8 <= getNumDataCodewords(version, ecc) * 8L
+            } ?: throw IllegalArgumentException("Text exceeds QR Code Version 10 capacity")
+
+            if (usesUtf8Eci) {
+                bitBuffer.appendBits(0x7, 4)
+                bitBuffer.appendBits(26, 8)
+            }
             // 模式指示符：Byte 模式 (0100)
             bitBuffer.appendBits(0x4, 4)
-            // 字符计数指示符（8 位，适用于 Version 1~9）
-            bitBuffer.appendBits(bytes.size, 8)
+            // Byte-mode 字节计数：Version 10 起为 16 位
+            bitBuffer.appendBits(bytes.size, if (selectedVersion <= 9) 8 else 16)
             for (b in bytes) {
                 bitBuffer.appendBits(b.toInt() and 0xFF, 8)
-            }
-
-            // 寻找能容纳该数据量的最小版本（Version 1 到 10，通常 Version 2~4 足够局域网 URL）
-            var selectedVersion = 1
-            for (v in 1..10) {
-                val dataCapBits = getNumDataCodewords(v, ecc) * 8
-                if (bitBuffer.bitLength <= dataCapBits) {
-                    selectedVersion = v
-                    break
-                }
-                if (v == 10) selectedVersion = 10
             }
 
             val totalDataCodewords = getNumDataCodewords(selectedVersion, ecc)
@@ -66,40 +81,107 @@ class QrCode private constructor(
                 dataCodewords[i] = bitBuffer.readByte(i)
             }
 
-            // Reed-Solomon 纠错码字计算
-            val ecCount = getNumEccCodewords(selectedVersion, ecc)
-            val finalCodewords = addErrorCorrection(dataCodewords, ecCount)
+            val finalCodewords = addErrorCorrection(dataCodewords, selectedVersion, ecc)
+            check(finalCodewords.size == TOTAL_CODEWORDS[selectedVersion])
 
             // 构建矩阵与掩模
             return buildMatrix(selectedVersion, ecc, finalCodewords)
         }
 
         private fun getNumDataCodewords(version: Int, ecc: Ecc): Int {
-            val totalCodewords = TOTAL_CODEWORDS[version]
-            val eccCodewords = getNumEccCodewords(version, ecc)
-            return totalCodewords - eccCodewords
+            return ECC_BLOCKS[version][ecc.ordinal].dataCodewords
         }
 
-        private fun getNumEccCodewords(version: Int, ecc: Ecc): Int {
-            return ECC_CODEWORDS[ecc.ordinal][version]
-        }
+        private fun getNumEccCodewords(version: Int, ecc: Ecc): Int =
+            ECC_BLOCKS[version][ecc.ordinal].totalBlocks * ECC_BLOCKS[version][ecc.ordinal].eccCodewordsPerBlock
 
         private val TOTAL_CODEWORDS = intArrayOf(
             0, 26, 44, 70, 100, 134, 172, 196, 242, 292, 346
         )
 
-        private val ECC_CODEWORDS = arrayOf(
-            // LOW (穿戴配网主流)
-            intArrayOf(0, 7, 10, 15, 20, 26, 36, 40, 48, 60, 72),
-            // MEDIUM
-            intArrayOf(0, 10, 16, 26, 36, 48, 64, 72, 88, 110, 130),
-            // QUARTILE
-            intArrayOf(0, 13, 22, 36, 52, 72, 96, 108, 132, 160, 192),
-            // HIGH
-            intArrayOf(0, 17, 28, 44, 64, 88, 112, 130, 156, 192, 224)
+        private val ECC_BLOCKS: Array<Array<EccBlocks>> = arrayOf(
+            emptyArray(),
+            arrayOf(
+                blocks(7, group(1, 19)), blocks(10, group(1, 16)),
+                blocks(13, group(1, 13)), blocks(17, group(1, 9))
+            ),
+            arrayOf(
+                blocks(10, group(1, 34)), blocks(16, group(1, 28)),
+                blocks(22, group(1, 22)), blocks(28, group(1, 16))
+            ),
+            arrayOf(
+                blocks(15, group(1, 55)), blocks(26, group(1, 44)),
+                blocks(18, group(2, 17)), blocks(22, group(2, 13))
+            ),
+            arrayOf(
+                blocks(20, group(1, 80)), blocks(18, group(2, 32)),
+                blocks(26, group(2, 24)), blocks(16, group(4, 9))
+            ),
+            arrayOf(
+                blocks(26, group(1, 108)), blocks(24, group(2, 43)),
+                blocks(18, group(2, 15), group(2, 16)),
+                blocks(22, group(2, 11), group(2, 12))
+            ),
+            arrayOf(
+                blocks(18, group(2, 68)), blocks(16, group(4, 27)),
+                blocks(24, group(4, 19)), blocks(28, group(4, 15))
+            ),
+            arrayOf(
+                blocks(20, group(2, 78)), blocks(18, group(4, 31)),
+                blocks(18, group(2, 14), group(4, 15)),
+                blocks(26, group(4, 13), group(1, 14))
+            ),
+            arrayOf(
+                blocks(24, group(2, 97)), blocks(22, group(2, 38), group(2, 39)),
+                blocks(22, group(4, 18), group(2, 19)),
+                blocks(26, group(4, 14), group(2, 15))
+            ),
+            arrayOf(
+                blocks(30, group(2, 116)), blocks(22, group(3, 36), group(2, 37)),
+                blocks(20, group(4, 16), group(4, 17)),
+                blocks(24, group(4, 12), group(4, 13))
+            ),
+            arrayOf(
+                blocks(18, group(2, 68), group(2, 69)),
+                blocks(26, group(4, 43), group(1, 44)),
+                blocks(24, group(6, 19), group(2, 20)),
+                blocks(28, group(6, 15), group(2, 16))
+            )
         )
 
-        private fun addErrorCorrection(data: IntArray, ecCount: Int): IntArray {
+        private fun addErrorCorrection(data: IntArray, version: Int, ecc: Ecc): IntArray {
+            val spec = ECC_BLOCKS[version][ecc.ordinal]
+            val ecCount = spec.eccCodewordsPerBlock
+            val blocks = ArrayList<IntArray>(spec.totalBlocks)
+            var offset = 0
+            for (group in spec.groups) {
+                repeat(group.count) {
+                    val dataBlock = data.copyOfRange(offset, offset + group.dataCodewords)
+                    offset += group.dataCodewords
+                    val block = IntArray(group.dataCodewords + ecCount)
+                    dataBlock.copyInto(block)
+                    reedSolomonRemainder(dataBlock, ecCount).copyInto(block, group.dataCodewords)
+                    blocks += block
+                }
+            }
+            check(offset == data.size)
+
+            val maxDataCodewords = blocks.maxOf { it.size - ecCount }
+            val result = IntArray(data.size + blocks.size * ecCount)
+            var resultIndex = 0
+            for (i in 0 until maxDataCodewords) {
+                for (block in blocks) {
+                    if (i < block.size - ecCount) result[resultIndex++] = block[i]
+                }
+            }
+            for (i in 0 until ecCount) {
+                for (block in blocks) result[resultIndex++] = block[block.size - ecCount + i]
+            }
+            check(resultIndex == result.size)
+            return result
+        }
+
+        private fun reedSolomonRemainder(data: IntArray, ecCount: Int): IntArray {
             val rsPoly = computeReedSolomonGenerator(ecCount)
             val res = IntArray(data.size + ecCount)
             System.arraycopy(data, 0, res, 0, data.size)
@@ -111,10 +193,7 @@ class QrCode private constructor(
                     }
                 }
             }
-            val result = IntArray(data.size + ecCount)
-            System.arraycopy(data, 0, result, 0, data.size)
-            System.arraycopy(res, data.size, result, data.size, ecCount)
-            return result
+            return res.copyOfRange(data.size, res.size)
         }
 
         private fun computeReedSolomonGenerator(degree: Int): IntArray {
@@ -123,8 +202,8 @@ class QrCode private constructor(
             for (i in 0 until degree) {
                 val next = IntArray(poly.size + 1)
                 for (j in poly.indices) {
-                    next[j] = next[j] xor gfMultiply(poly[j], root)
-                    next[j + 1] = next[j + 1] xor poly[j]
+                    next[j] = next[j] xor poly[j]
+                    next[j + 1] = next[j + 1] xor gfMultiply(poly[j], root)
                 }
                 poly = next
                 root = gfMultiply(root, 0x02)
@@ -208,6 +287,7 @@ class QrCode private constructor(
                 isFunction[8][size - 1 - i] = true
                 isFunction[size - 1 - i][8] = true
             }
+            if (version >= 7) drawVersionInfo(grid, isFunction, size, version)
 
             // 5. 填入数据位 (锯齿形扫描)
             val bitBuffer = BitBuffer()
@@ -262,6 +342,28 @@ class QrCode private constructor(
             intArrayOf(6, 28, 50)
         )
 
+        private fun drawVersionInfo(
+            grid: Array<BooleanArray>,
+            isFunction: Array<BooleanArray>,
+            size: Int,
+            version: Int
+        ) {
+            var remainder = version
+            for (i in 0 until 12) {
+                remainder = (remainder shl 1) xor (if ((remainder ushr 11) != 0) 0x1F25 else 0)
+            }
+            val bits = (version shl 12) or remainder
+            for (bitIndex in 0 until 18) {
+                val bit = ((bits ushr bitIndex) and 1) != 0
+                val x = size - 11 + bitIndex % 3
+                val y = bitIndex / 3
+                grid[y][x] = bit
+                isFunction[y][x] = true
+                grid[x][y] = bit
+                isFunction[x][y] = true
+            }
+        }
+
         private fun drawFormatInfo(grid: Array<BooleanArray>, size: Int, ecc: Ecc, mask: Int) {
             val formatData = (ecc.formatBits shl 3) or mask
             var rem = formatData
@@ -270,14 +372,14 @@ class QrCode private constructor(
             }
             val bits = ((formatData shl 10) or rem) xor 0x5412
 
-            for (i in 0..5) grid[8][i] = ((bits ushr i) and 1) != 0
-            grid[8][7] = ((bits ushr 6) and 1) != 0
+            for (i in 0..5) grid[i][8] = ((bits ushr i) and 1) != 0
+            grid[7][8] = ((bits ushr 6) and 1) != 0
             grid[8][8] = ((bits ushr 7) and 1) != 0
-            grid[7][8] = ((bits ushr 8) and 1) != 0
-            for (i in 9..14) grid[14 - i][8] = ((bits ushr i) and 1) != 0
+            grid[8][7] = ((bits ushr 8) and 1) != 0
+            for (i in 9..14) grid[8][14 - i] = ((bits ushr i) and 1) != 0
 
-            for (i in 0..7) grid[size - 1 - i][8] = ((bits ushr i) and 1) != 0
-            for (i in 8..14) grid[8][size - 15 + i] = ((bits ushr i) and 1) != 0
+            for (i in 0..7) grid[8][size - 1 - i] = ((bits ushr i) and 1) != 0
+            for (i in 8..14) grid[size - 15 + i][8] = ((bits ushr i) and 1) != 0
             grid[size - 8][8] = true // 暗模块 (Dark module)
         }
     }

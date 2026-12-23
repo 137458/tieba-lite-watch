@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -35,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
@@ -42,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -851,10 +854,23 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
     var scale by remember(originalUrl) { mutableFloatStateOf(1f) }
     var offsetX by remember(originalUrl) { mutableFloatStateOf(0f) }
     var offsetY by remember(originalUrl) { mutableFloatStateOf(0f) }
+    var imageSize by remember(originalUrl) { mutableStateOf(IntSize.Zero) }
+    var viewportSize by remember(originalUrl) { mutableStateOf(IntSize.Zero) }
     var isLoading by remember(originalUrl) { mutableStateOf(true) }
+    val latestScale by rememberUpdatedState(scale)
+    val latestImageSize by rememberUpdatedState(imageSize)
+    val latestViewportSize by rememberUpdatedState(viewportSize)
     val context = LocalContext.current
     val view = LocalView.current
     val isActiveScreen = LocalIsActiveScreen.current
+
+    fun clampOffsets(viewportWidth: Int, viewportHeight: Int, currentScale: Float = scale) {
+        val bounds = imagePanBounds(
+            viewportWidth.toFloat(), viewportHeight.toFloat(), imageSize.width, imageSize.height, currentScale
+        )
+        offsetX = offsetX.coerceIn(-bounds.x, bounds.x)
+        offsetY = offsetY.coerceIn(-bounds.y, bounds.y)
+    }
 
     // 统一缩放与震动派发逻辑：位移按表冠管线线性标定（12 单位 = 一档 = 64px）换算为档位，
     // 振感走调速档位门限（每物理档位恰好一振），与滚动页 24px 门限并列构成全应用统一振感节奏。
@@ -866,10 +882,7 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
         val newScale = calculateRotaryZoom(scale, detents)
         if (newScale != oldScale) {
             scale = newScale
-            if (newScale <= 1f) {
-                offsetX = 0f
-                offsetY = 0f
-            }
+            clampOffsets(viewportSize.width, viewportSize.height, newScale)
             CrownScrollHelper.dispatchAdjustTick(rawDelta, context, view)
         }
         return true
@@ -884,7 +897,12 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
             .crossfade(false)
             .listener(
                 onStart = { isLoading = true },
-                onSuccess = { _, _ -> isLoading = false },
+                onSuccess = { _, result ->
+                    isLoading = false
+                    imageSize = IntSize(result.drawable.intrinsicWidth, result.drawable.intrinsicHeight)
+                    val viewport = latestViewportSize
+                    clampOffsets(viewport.width, viewport.height, latestScale)
+                },
                 onError = { _, _ -> isLoading = false }
             )
             .build()
@@ -907,6 +925,12 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
         Modifier
             .fillMaxSize()
             .background(TiebaColors.Background)
+            .onSizeChanged { newSize ->
+                if (viewportSize != newSize) {
+                    viewportSize = newSize
+                    clampOffsets(newSize.width, newSize.height)
+                }
+            }
             .pointerInput(originalUrl) {
                 // 手势优先级状态机：全屏图片缩放预览组件与 SwipeToDismissBox 手势冲突隔离
                 // 1. 当图片放大（scale > 1.0f）或平移（Pan）时，完全消费触摸事件，禁止向外冒泡给系统返回手势
@@ -934,18 +958,22 @@ fun ImageViewerScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                             val newScale = (scale * zoomDelta).coerceIn(1f, 4f)
                             scale = newScale
                             val pan = event.calculatePan()
-                            val maxX = (size.width * (scale - 1f) / 2f).coerceAtLeast(0f)
-                            val maxY = (size.height * (scale - 1f) / 2f).coerceAtLeast(0f)
-                            offsetX = (offsetX + pan.x).coerceIn(-maxX, maxX)
-                            offsetY = (offsetY + pan.y).coerceIn(-maxY, maxY)
+                            val currentImageSize = latestImageSize
+                            val bounds = imagePanBounds(
+                                size.width.toFloat(), size.height.toFloat(), currentImageSize.width, currentImageSize.height, scale
+                            )
+                            offsetX = (offsetX + pan.x).coerceIn(-bounds.x, bounds.x)
+                            offsetY = (offsetY + pan.y).coerceIn(-bounds.y, bounds.y)
                             event.changes.forEach { it.consume() }
                         } else if (scale > 1.0001f) {
                             // 放大状态（scale > 1.0f）：执行单指拖动平移（Pan），必须完全消费事件，禁止向外冒泡
                             val pan = event.calculatePan()
-                            val maxX = (size.width * (scale - 1f) / 2f).coerceAtLeast(0f)
-                            val maxY = (size.height * (scale - 1f) / 2f).coerceAtLeast(0f)
-                            offsetX = (offsetX + pan.x).coerceIn(-maxX, maxX)
-                            offsetY = (offsetY + pan.y).coerceIn(-maxY, maxY)
+                            val currentImageSize = latestImageSize
+                            val bounds = imagePanBounds(
+                                size.width.toFloat(), size.height.toFloat(), currentImageSize.width, currentImageSize.height, scale
+                            )
+                            offsetX = (offsetX + pan.x).coerceIn(-bounds.x, bounds.x)
+                            offsetY = (offsetY + pan.y).coerceIn(-bounds.y, bounds.y)
                             event.changes.forEach { it.consume() }
                         } else {
                             // 图片处于原始 1.0x 状态

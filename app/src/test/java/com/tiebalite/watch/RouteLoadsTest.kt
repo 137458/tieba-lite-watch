@@ -3,9 +3,11 @@ package com.tiebalite.watch
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.Assert.*
@@ -112,5 +114,98 @@ class RouteLoadsTest {
         assertEquals(LoadState.Ready("Page1"), loads.state("list").value)
         loads.loadAppend("list", merge = { old, new -> "$old, $new" }) { "Page2" }.join()
         assertEquals(LoadState.Ready("Page1, Page2"), loads.state("list").value)
+    }
+
+    @Test fun appendIsSingleFlightAndRefreshFailureKeepsReadyValue() = checkLoads { loads ->
+        loads.load("list") { "Page1" }.join()
+        val result = CompletableDeferred<String>()
+        var calls = 0
+        val merge: (String, String) -> String = { old, new -> "$old, $new" }
+        val first = loads.loadAppend("list", merge) { current ->
+            calls++
+            assertEquals("Page1", current)
+            result.await()
+        }
+
+        assertSame(first, loads.loadAppend("list", merge) { error("duplicate append") })
+        assertEquals(LoadState.Ready("Page1", refreshing = true), loads.state("list").value)
+        result.complete("Page2")
+        first.join()
+        assertEquals(1, calls)
+        assertEquals(LoadState.Ready("Page1, Page2"), loads.state("list").value)
+
+        loads.loadAppend("list", merge) { error("offline") }.join()
+        assertEquals(LoadState.Ready("Page1, Page2", refreshError = "offline"), loads.state("list").value)
+    }
+
+    @Test fun cancelledLoadCannotPublishLateSuccessForSameEntry() = checkLoads { loads ->
+        val state = loads.state("a")
+        loads.load("a") { "old" }.join()
+
+        val job = loads.load("a", refresh = true) {
+            currentCoroutineContext()[Job]!!.cancel()
+            "late success"
+        }
+        job.join()
+
+        assertTrue(job.isCancelled)
+        assertEquals(LoadState.Ready("old"), state.value)
+    }
+
+    @Test fun cancelledLoadCannotPublishLateFailureForSameEntry() = checkLoads { loads ->
+        val state = loads.state("a")
+        val job = loads.load("a") {
+            currentCoroutineContext()[Job]!!.cancel()
+            error("late failure")
+        }
+        job.join()
+
+        assertTrue(job.isCancelled)
+        assertEquals(LoadState.Loading, state.value)
+    }
+
+    @Test fun cancelledAppendCannotMergeLateSuccessForSameEntry() = checkLoads { loads ->
+        val state = loads.state("list")
+        loads.load("list") { "Page1" }.join()
+        var mergeCalls = 0
+        val job = loads.loadAppend("list", merge = { old, new ->
+            mergeCalls++
+            "$old, $new"
+        }) {
+            currentCoroutineContext()[Job]!!.cancel()
+            "late page"
+        }
+        job.join()
+
+        assertTrue(job.isCancelled)
+        assertEquals(0, mergeCalls)
+        assertEquals(LoadState.Ready("Page1"), state.value)
+    }
+
+    @Test fun cancelledAppendCannotPublishLateFailureForSameEntry() = checkLoads { loads ->
+        val state = loads.state("list")
+        loads.load("list") { "Page1" }.join()
+        val job = loads.loadAppend("list", merge = { old, new -> "$old, $new" }) {
+            currentCoroutineContext()[Job]!!.cancel()
+            error("late append failure")
+        }
+        job.join()
+
+        assertTrue(job.isCancelled)
+        assertEquals(LoadState.Ready("Page1"), state.value)
+    }
+
+    @Test fun readingExistingRouteRefreshesItsLruPosition() = checkLoads { loads ->
+        val a = loads.state("a")
+        val b = loads.state("b")
+        loads.load("a") { "A" }.join()
+        loads.load("b") { "B" }.join()
+
+        assertEquals(LoadState.Ready("A"), loads.state("a").value)
+        loads.load("c") { "C" }.join()
+
+        assertEquals(LoadState.Ready("A"), a.value)
+        assertEquals(LoadState.Loading, b.value)
+        assertEquals(LoadState.Ready("C"), loads.state("c").value)
     }
 }

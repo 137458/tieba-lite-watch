@@ -53,7 +53,12 @@ internal suspend fun Call.awaitBytes(): ResponseBytes = suspendCancellableCorout
     })
 }
 
-class TiebaClient(private val store: CredentialStore) {
+class TiebaClient internal constructor(
+    private val store: CredentialStore,
+    injectedFormApi: RetrofitTiebaApi?
+) {
+    constructor(store: CredentialStore) : this(store, null)
+
     companion object {
         const val STABLE_VERSION = "12.64.1.1"
         const val WRITE_VERSION = "12.41.7.1"
@@ -64,7 +69,7 @@ class TiebaClient(private val store: CredentialStore) {
 
     private val gson = Gson()
     private val http = OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
-    private val formApi = Retrofit.Builder().baseUrl("https://c.tieba.baidu.com/").client(http).build().create(RetrofitTiebaApi::class.java)
+    private val formApi = injectedFormApi ?: Retrofit.Builder().baseUrl("https://c.tieba.baidu.com/").client(http).build().create(RetrofitTiebaApi::class.java)
 
     suspend fun login(): LoginResult {
         val credentials = preparedCredentials()
@@ -120,7 +125,9 @@ class TiebaClient(private val store: CredentialStore) {
 
     suspend fun signAll(): SignAllResult {
         val account = preparedCredentials()
-        val forums = followedForums().filterNot { it.isSigned }
+        val followed = followedForums()
+        checkAccount(account)
+        val forums = followed.filterNot { it.isSigned }
         var success = 0
         forums.forEach { forum ->
             checkAccount(account)
@@ -140,7 +147,11 @@ class TiebaClient(private val store: CredentialStore) {
         var c = preparedCredentials()
         checkAccount(account)
         if (c.tbs.isBlank()) { login(); c = preparedCredentials(); checkAccount(account) }
-        val result = signedPost("/c/c/forum/sign", mapOf("kw" to forum.name, "fid" to forum.id.toString(), "tbs" to c.tbs, "_client_version" to WRITE_VERSION), c)
+        val result = try {
+            signedPost("/c/c/forum/sign", mapOf("kw" to forum.name, "fid" to forum.id.toString(), "tbs" to c.tbs, "_client_version" to WRITE_VERSION), c)
+        } finally {
+            checkAccount(account)
+        }
         val code = result.int("error_code")
         check(code == 0 || code == 1101 || code == 160002 || code == 340006) { "签到失败 [$code]: ${result.string("error_msg")}" }
     }

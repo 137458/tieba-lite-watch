@@ -5,6 +5,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.After
+import org.junit.Before
 import org.junit.Test
 
 /**
@@ -21,6 +23,22 @@ import org.junit.Test
  * 3. 滚动余量耗尽时静默钳制：不越界、不响齿轮微振、也不响任何边界振感（产品决策：到底不反馈）。
  */
 class CrownScrollDispatchTest {
+
+    private var previousScrollFactorPxPerUnit = 0f
+
+    @Before
+    fun setUp() {
+        previousScrollFactorPxPerUnit = CrownScrollHelper.scrollFactorPxPerUnit
+        CrownScrollHelper.scrollFactorPxPerUnit = 64f / 12f
+        CrownScrollHelper.resetFeedbackGatesForTest()
+    }
+
+    @After
+    fun tearDown() {
+        CrownScrollHelper.gearTickProbe = null
+        CrownScrollHelper.resetFeedbackGatesForTest()
+        CrownScrollHelper.scrollFactorPxPerUnit = previousScrollFactorPxPerUnit
+    }
 
     /** 模拟已布局的滚动容器：maxValue 的 setter 是 foundation 模块内符号（JVM 层公有） */
     private fun newScrollState(maxValue: Int = 4000): ScrollState {
@@ -87,6 +105,39 @@ class CrownScrollDispatchTest {
         }
         assertEquals("触边后不应再走齿轮微振", 0, ticks)
         assertEquals("触边后不应越界滚动", 128, state.value)
+    }
+
+    @Test
+    fun partialScrollAtBoundaryUsesConsumedDistanceForHaptics() {
+        CrownScrollHelper.resetFeedbackGatesForTest()
+        val state = newScrollState(maxValue = 16)
+        var ticks = 0
+        CrownScrollHelper.gearTickProbe = { _, _ -> ticks++ }
+        try {
+            CrownScrollHelper.dispatchScroll(12f, state, null, null) // 请求 64px，实际只剩 16px
+        } finally {
+            CrownScrollHelper.gearTickProbe = null
+        }
+
+        assertEquals(16, state.value)
+        assertEquals("不足 24px 的实际位移不应触发齿轮微振", 0, ticks)
+    }
+
+    @Test
+    fun partialReverseScrollAtBoundaryUsesConsumedDistanceForHaptics() {
+        CrownScrollHelper.resetFeedbackGatesForTest()
+        val state = newScrollState(maxValue = 16)
+        state.dispatchRawDelta(16f)
+        var ticks = 0
+        CrownScrollHelper.gearTickProbe = { _, _ -> ticks++ }
+        try {
+            CrownScrollHelper.dispatchScroll(-12f, state, null, null) // 请求 -64px，实际只剩 -16px
+        } finally {
+            CrownScrollHelper.gearTickProbe = null
+        }
+
+        assertEquals(0, state.value)
+        assertEquals("不足 24px 的实际位移不应触发齿轮微振", 0, ticks)
     }
 
     @Test

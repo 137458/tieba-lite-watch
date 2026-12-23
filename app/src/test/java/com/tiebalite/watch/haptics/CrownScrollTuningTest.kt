@@ -1,5 +1,7 @@
 package com.tiebalite.watch.haptics
 
+import android.view.InputDevice
+import android.view.MotionEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -16,6 +18,24 @@ import org.junit.Test
  * 因此统一改为按滚动距离累积触发，保证不同转速下振感节奏一致。
  */
 class CrownScrollTuningTest {
+
+    @Test
+    fun inputPolicyAcceptsScrollFromConfiguredSourcesOnly() {
+        assertFalse(CrownScrollHelper.isCrownScrollEvent(MotionEvent.ACTION_DOWN, InputDevice.SOURCE_ROTARY_ENCODER))
+        assertTrue(CrownScrollHelper.isCrownScrollEvent(MotionEvent.ACTION_SCROLL, InputDevice.SOURCE_ROTARY_ENCODER))
+        assertTrue(CrownScrollHelper.isCrownScrollEvent(MotionEvent.ACTION_SCROLL, InputDevice.SOURCE_MOUSE))
+        assertTrue(CrownScrollHelper.isCrownScrollEvent(MotionEvent.ACTION_SCROLL, InputDevice.SOURCE_CLASS_POINTER))
+        assertFalse(CrownScrollHelper.isCrownScrollEvent(MotionEvent.ACTION_SCROLL, InputDevice.SOURCE_KEYBOARD))
+    }
+
+    @Test
+    fun axisPolicyPrefersVerticalAndFallsBackAtEpsilon() {
+        assertEquals(-2f, CrownScrollHelper.extractCrownDelta(2f, 9f), 0f)
+        assertEquals(3f, CrownScrollHelper.extractCrownDelta(0f, -3f), 0f)
+        assertEquals(3f, CrownScrollHelper.extractCrownDelta(0.0001f, -3f), 0f)
+        assertEquals(-4f, CrownScrollHelper.extractCrownDelta(-0.0001f, 4f), 0f)
+        assertEquals(0f, CrownScrollHelper.extractCrownDelta(0f, 0f), 0f)
+    }
 
     @Test
     fun testNormalizeScalesUnitsLinearlyToPixels() {

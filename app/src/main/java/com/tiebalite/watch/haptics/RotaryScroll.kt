@@ -92,8 +92,12 @@ object CrownScrollHelper {
      * 判断 MotionEvent 是否为表冠滚动事件
      */
     fun isCrownScrollEvent(event: MotionEvent): Boolean {
-        if (event.action != MotionEvent.ACTION_SCROLL) return false
-        val source = event.source
+        return isCrownScrollEvent(event.action, event.source)
+    }
+
+    /** Pure input policy for callers that already have the event fields. */
+    fun isCrownScrollEvent(action: Int, source: Int): Boolean {
+        if (action != MotionEvent.ACTION_SCROLL) return false
         return (source and InputDevice.SOURCE_ROTARY_ENCODER) == InputDevice.SOURCE_ROTARY_ENCODER ||
                 (source and InputDevice.SOURCE_CLASS_POINTER) != 0 ||
                 (source and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE
@@ -103,9 +107,15 @@ object CrownScrollHelper {
      * 极性归一化提取表冠旋转增量（向下滚动为正数 +，向上滚动为负数 -）
      */
     fun extractCrownDelta(event: MotionEvent): Float {
-        val axisScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
-        val axisGeneric = event.getAxisValue(MotionEvent.AXIS_SCROLL)
-        val rawDelta = if (abs(axisScroll) > 0.0001f) axisScroll else axisGeneric
+        return extractCrownDelta(
+            event.getAxisValue(MotionEvent.AXIS_VSCROLL),
+            event.getAxisValue(MotionEvent.AXIS_SCROLL)
+        )
+    }
+
+    /** Pure axis-selection policy; vertical scroll wins unless it is effectively zero. */
+    fun extractCrownDelta(verticalScroll: Float, genericScroll: Float): Float {
+        val rawDelta = if (abs(verticalScroll) > 0.0001f) verticalScroll else genericScroll
         return -rawDelta
     }
 
@@ -167,11 +177,11 @@ object CrownScrollHelper {
 
         // 顺时针旋转向下滚动：ScrollState 语义 value += delta（正 = 向下翻页），
         // 与阅读页原生 smoothScrollBy(0, +pixels) 同向；线性标定后单事件仅数像素，本机 60Hz 事件流本身就是平滑源，逐事件动画只会引入抖动
-        scrollState.dispatchRawDelta(scrollPixels)
+        val consumedPixels = scrollState.dispatchRawDelta(scrollPixels)
 
         // 24px 距离门限齿轮微振（不再逐事件无脑触发，保证不同转速下振感节奏一致）
-        emitGearTick(scrollPixels, context, view)
-        scheduleSettle(scrollState, scrollPixels, context)
+        emitGearTick(consumedPixels, context, view)
+        scheduleSettle(scrollState, consumedPixels, context)
     }
 
     /**
